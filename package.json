@@ -2,7 +2,7 @@
   "name": "onsulba",
   "version": "0.1.0",
   "private": true,
-  "description": "온술바 — 로그인 없이 바로 앉는 온라인 혼술바 메타버스",
+  "description": "스타베리 온술바 — 로그인 없이 올라가는 온라인 루프탑 칵테일 바",
   "type": "module",
   "engines": {
     "node": ">=20"

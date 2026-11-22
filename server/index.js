@@ -1,4 +1,4 @@
-// 온술바 서버: 정적 파일 + WebSocket(입장/좌석/채팅/통화 시그널링)
+// 스타베리 온술바 서버: 정적 파일 + WebSocket(입장/좌석/채팅/통화 시그널링)
 import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -532,5 +532,5 @@ export function createApp(options = {}) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 3000);
   const { server } = createApp();
-  server.listen(port, () => console.log(`온술바 열림 → http://localhost:${port}`));
+  server.listen(port, () => console.log(`스타베리 온술바 열림 → http://localhost:${port}`));
 }

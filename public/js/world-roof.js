@@ -225,14 +225,15 @@ function buildBackbar(g) {
         c.fillStyle = '#fff6ef';
         c.fillText(text, w / 2, y);
       };
-      neon('온술바', '800 190px "Pretendard Variable", sans-serif', 150, '#ff7a59', 60);
+      neon('스타베리', '700 62px "Pretendard Variable", sans-serif', 44, '#ff5d8f', 28);
+      neon('온술바', '800 170px "Pretendard Variable", sans-serif', 172, '#ff7a59', 60);
       neon('혼자여도 괜찮은 밤', '500 54px "Pretendard Variable", sans-serif', 310, '#7fd6ff', 30);
     });
   const signMat = new THREE.MeshBasicMaterial({ map: makeSign(), transparent: true, toneMapped: false, depthWrite: false });
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.72), signMat);
   sign.position.set(0, 3.72, z0 + 0.08);
   g.add(sign);
-  document.fonts?.load('800 190px "Pretendard Variable"', '온술바혼자여도괜찮은밤쉿').then(() => {
+  document.fonts?.load('800 190px "Pretendard Variable"', '스타베리온술바혼자여도괜찮은밤쉿').then(() => {
     signMat.map.dispose();
     signMat.map = makeSign();
   });

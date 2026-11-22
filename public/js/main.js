@@ -1,4 +1,4 @@
-// 온술바 클라이언트: 입장 → (성비 대기) → 착석 → 옆자리와 채팅/통화
+// 스타베리 온술바 클라이언트: 입장 → (성비 대기) → 착석 → 옆자리와 채팅/통화
 import { SEATS, SEAT_BY_ID, neighborSeats, DRINKS, MENU_SECTIONS, WALLET, AVATAR_COLORS } from '/shared/layout.js';
 import { BarScene } from './scene.js';
 import { Net } from './net.js';
