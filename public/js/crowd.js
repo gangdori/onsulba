@@ -1,0 +1,93 @@
+// 첫 화면 혼잡도: 3D 를 기다리지 않고 바로 그린다 (일반 스크립트, 모듈보다 먼저 실행)
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  var COLORS = { m: '#79aefc', f: '#ff94b4' };
+  var selected = null; // 고른 성별
+  var last = null;
+
+  // 좌석 번호(0~7)의 그림 위치: 왼쪽면(벽→끝) 0-2, 끝면 3-4, 오른쪽면(끝→벽) 5-7
+  function spot(order) {
+    if (order < 3) return [4, 16 + order * 17];
+    if (order < 5) return [order === 3 ? 22 : 42, 70];
+    return [60, 16 + (7 - order) * 17];
+  }
+
+  function draw(status) {
+    var svg = document.getElementById('seatMap');
+    if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var make = function (tag, attrs) {
+      var n = document.createElementNS(NS, tag);
+      for (var k in attrs) n.setAttribute(k, attrs[k]);
+      svg.appendChild(n);
+      return n;
+    };
+    make('rect', { x: 0, y: 0, width: 300, height: 5, rx: 2, fill: 'rgba(243,168,92,0.55)' }); // 백바
+    for (var b = 0; b < 3; b++) {
+      var ox = 18 + b * 100;
+      make('path', { d: 'M' + (ox + 13) + ' 6 V58 H' + (ox + 51) + ' V6', fill: 'none', stroke: 'rgba(243,168,92,0.5)', 'stroke-width': 7, 'stroke-linejoin': 'round' });
+      for (var o = 0; o < 8; o++) {
+        var p = spot(o);
+        var g = status.seats && status.seats[b + '-' + o];
+        make('circle', { cx: ox + p[0], cy: p[1], r: 5.2, fill: g ? COLORS[g] : 'none', stroke: g ? 'none' : 'rgba(255,255,255,0.28)', 'stroke-width': 1.3 });
+      }
+    }
+  }
+
+  function render(status) {
+    last = status || last;
+    if (!last) return;
+    var s = last;
+    var total = s.counts.m + s.counts.f;
+    var cap = s.capacity || 24;
+    var wait = s.waiting.m + s.waiting.f;
+    var level = total >= cap ? ['full', '만석'] : total / cap >= 0.6 ? ['busy', '붐벼요'] : total / cap >= 0.25 ? ['mid', '적당해요'] : total > 0 ? ['calm', '여유로워요'] : ['calm', '아직 한산해요'];
+    var el = document.getElementById('crowd');
+    if (!el) return;
+    el.dataset.level = level[0];
+    document.getElementById('crowdLevel').textContent = level[1];
+    document.getElementById('crowdCount').textContent = '지금 ' + total + '명 · 빈자리 ' + (cap - total) + (wait ? ' · 대기 ' + wait + '명' : '');
+    draw(s);
+
+    var note = document.getElementById('crowdNote');
+    var label = { m: '남성', f: '여성' };
+    if (!selected || !s.admit) {
+      note.textContent = total === 0 ? '첫 손님이 되어 보세요. 성별을 고르면 바로 앉을 수 있는지 알려 드려요.' : '성별을 고르면 바로 앉을 수 있는지 알려 드려요.';
+      note.className = '';
+    } else {
+      var a = s.admit[selected];
+      var other = label[selected === 'm' ? 'f' : 'm'];
+      note.className = a.ok ? 'ok' : 'wait';
+      note.textContent = a.ok
+        ? label[selected] + ' 손님은 지금 바로 앉을 수 있어요.'
+        : a.reason === 'full'
+          ? label[selected] + ' 자리가 모두 찼어요. 올라가서 줄을 서면 자리가 나는 대로 들어가요' + (a.ahead ? ' (앞에 ' + a.ahead + '명).' : '.')
+          : a.reason === 'queue'
+            ? label[selected] + ' 손님 ' + a.ahead + '명이 먼저 줄 서 있어요.'
+            : '지금은 ' + label[selected] + ' 손님이 더 많아요. ' + other + ' 손님이 오면 들어갈 수 있어요' + (a.ahead ? ' (앞에 ' + a.ahead + '명).' : '.');
+    }
+  }
+
+  window.onsulbaCrowd = {
+    render: render,
+    /** 서버가 보내는 전체 상태(users 포함)에서 좌석 지도를 만든다 */
+    fromState: function (m) {
+      var seats = {};
+      for (var i = 0; i < m.users.length; i++) seats[m.users[i].seatId] = m.users[i].gender;
+      render({ counts: m.counts, waiting: m.waiting, capacity: m.capacity, admit: m.admit, seats: seats });
+    },
+    setGender: function (g) {
+      selected = g;
+      render();
+    },
+  };
+
+  fetch('/api/status')
+    .then(function (r) {
+      return r.json();
+    })
+    .then(function (s) {
+      if (!last) render(s);
+    })
+    .catch(function () {});
+})();

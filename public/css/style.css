@@ -216,6 +216,158 @@ button:disabled {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
+/* ---------- 첫 화면 혼잡도 ---------- */
+.crowd {
+  margin: 4px 0 16px;
+  padding: 12px 14px 10px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--line);
+}
+.crowd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.crowd-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+}
+.crowd-level i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 10px currentColor;
+  color: var(--ok);
+  animation: blink 1.8s infinite;
+}
+.crowd[data-level='mid'] .crowd-level i {
+  background: var(--amber);
+  color: var(--amber);
+}
+.crowd[data-level='busy'] .crowd-level i,
+.crowd[data-level='full'] .crowd-level i {
+  background: var(--coral);
+  color: var(--coral);
+}
+.crowd-count {
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+#seatMap {
+  display: block;
+  width: 100%;
+  max-width: 300px;
+  margin: 10px auto 8px;
+}
+.crowd-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.crowd-foot .link {
+  flex: none;
+  margin: 0;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+#crowdNote {
+  flex: 1;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+#crowdNote.ok {
+  color: var(--ok);
+}
+#crowdNote.wait {
+  color: #ffc98f;
+}
+#enterBtn {
+  margin-bottom: 12px;
+}
+@media (max-width: 859px) {
+  .card .eyebrow {
+    display: none;
+  }
+  .card h1 {
+    font-size: 21px;
+  }
+  .crowd {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+  }
+  #seatMap {
+    max-width: 250px;
+    margin: 6px auto;
+  }
+  .field small {
+    display: none;
+  }
+}
+/* 3D 가 준비되기 전의 무대 */
+#loading {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  padding-bottom: 20%;
+  background: radial-gradient(ellipse at 50% 110%, #2b2347 0%, #0c0e15 60%);
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 13px;
+  transition: opacity 0.6s;
+  pointer-events: none;
+  z-index: 1;
+}
+body.ready #loading {
+  opacity: 0;
+}
+/* 들여다보기 */
+#peek {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  bottom: calc(22px + var(--safe-b));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 28px);
+  padding: 12px 14px 14px;
+  border-radius: 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(14px);
+  font-size: 13px;
+  color: var(--muted);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+#peek .primary {
+  min-height: 44px;
+}
+/* 구경하는 동안에는 손님 이름을 가린다 */
+body[data-phase='street'] .tag .name,
+body[data-phase='street'] .tag .badge,
+body[data-phase='street'] .tag .bubble {
+  display: none !important;
+}
+body[data-phase='street'] .tag .plate {
+  padding: 3px;
+  gap: 0;
+}
+
 /* ---------- 엘리베이터 층 표시 · 암전 ---------- */
 #ride {
   position: absolute;

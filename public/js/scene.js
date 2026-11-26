@@ -250,8 +250,9 @@ export class BarScene {
     await this.#tween(0.9, (k) => this.cab.setOpen(ease(k)));
   }
 
-  skipRide() {
-    if (this.riding) this.fast = 14;
+  /** 건너뛰기(기본) 또는 다시 온 손님을 위한 빠른 탑승 */
+  skipRide(speed = 14) {
+    if (this.riding) this.fast = Math.max(this.fast, speed);
   }
 
   /** 엘리베이터에서 걸어 나와 로비를 내려다보는 시점으로 */

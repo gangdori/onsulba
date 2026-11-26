@@ -63,6 +63,8 @@ const saveProfile = () => {
 };
 
 const scene = new BarScene($('stage'), $('labels'));
+document.body.classList.add('ready');
+const crowd = window.onsulbaCrowd;
 const net = new Net();
 const voice = new Voice(net, $('remoteAudio'));
 if (new URLSearchParams(location.search).has('debug')) window.__onsulba = { state, scene, net, voice };
@@ -87,6 +89,7 @@ function setPhase(phase) {
   document.body.dataset.phase = phase;
   $('entry').hidden = phase !== 'street';
   $('ride').hidden = phase !== 'elevator';
+  $('peek').hidden = true;
   $('waiting').hidden = phase !== 'waiting';
   $('dock').hidden = phase !== 'seated';
   $('leaveBtn').hidden = phase !== 'seated';
@@ -127,6 +130,15 @@ async function goUp() {
   $('floor').textContent = '1';
   $('ride').classList.add('show');
   $('rideText').textContent = '17층 루프탑으로 올라가는 중';
+  // 처음 한 번은 엘리베이터를 온전히, 다시 온 손님은 빠르게
+  let seenRide = false;
+  try {
+    seenRide = localStorage.getItem('onsulba.seenRide') === '1';
+    localStorage.setItem('onsulba.seenRide', '1');
+  } catch {
+    /* 저장 불가 환경 */
+  }
+  setTimeout(() => seenRide && scene.skipRide(3.5), 50);
   const ride = scene.rideElevator((floor) => {
     $('floor').textContent = floor >= 17 ? 'R' : floor;
     if (floor >= 17) $('rideText').textContent = '루프탑입니다. 문이 열립니다';
@@ -159,7 +171,7 @@ function buildEntry() {
     $('nick').value = randomNick();
     syncEntry();
   };
-  $('custom').open = window.innerWidth >= 860; // 넓은 화면에서는 꾸미기 옵션을 펼쳐 둔다
+  $('custom').open = window.innerWidth >= 860 && window.innerHeight >= 880; // 화면이 넉넉할 때만 꾸미기 옵션을 펼쳐 둔다
 
   const sw = $('swatches');
   AVATAR_COLORS.forEach((c, i) => {
@@ -190,10 +202,28 @@ function buildEntry() {
   };
   $('skipRide').onclick = () => scene.skipRide();
   $('peekMenu').onclick = () => openMenu('view');
+  // 입장하지 않고 루프탑을 내려다본다 (얼마나 붐비는지 직접 확인)
+  $('peekBar').onclick = async () => {
+    await fade(true, 300);
+    $('entry').hidden = true;
+    $('peek').hidden = false;
+    scene.setPanel(false);
+    scene.showRoof('overview');
+    await fade(false, 500);
+  };
+  $('peekBack').onclick = async () => {
+    await fade(true, 300);
+    $('peek').hidden = true;
+    $('entry').hidden = false;
+    scene.setPanel(true);
+    scene.enterStreet(false);
+    await fade(false, 500);
+  };
   syncEntry();
 }
 
 function syncEntry() {
+  crowd?.setGender(state.profile.gender);
   [...$('swatches').children].forEach((b, i) => b.setAttribute('aria-checked', String(i === state.profile.color)));
   for (const b of $('genderSeg').children) b.setAttribute('aria-checked', String(b.dataset.gender === state.profile.gender));
   $('sumDot').style.background = AVATAR_COLORS[state.profile.color];
@@ -339,6 +369,7 @@ net.on('error', (m) => {
 net.on('state', (m) => {
   state.users = m.users;
   state.byId = new Map(m.users.map((u) => [u.id, u]));
+  crowd?.fromState(m);
   $('countM').textContent = m.counts.m;
   $('countF').textContent = m.counts.f;
   $('countFree').textContent = SEATS.length - m.counts.m - m.counts.f;

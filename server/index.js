@@ -128,6 +128,11 @@ export function createApp(options = {}) {
     next();
   });
   app.get('/healthz', (req, res) => res.json({ ok: true, ...bar.counts() }));
+  // 첫 화면에서 3D 를 기다리지 않고 바로 보여 줄 혼잡도 (이름 등 개인 정보는 없음)
+  app.get('/api/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ...crowd(), seats: Object.fromEntries([...byId.values()].filter((c) => c.status === 'seated').map((c) => [bar.seatOf(c.id), c.profile.gender])) });
+  });
   app.use('/shared', express.static(path.join(ROOT, 'shared')));
   app.use('/vendor/three/build', express.static(path.join(ROOT, 'node_modules/three/build'), { maxAge: '7d' }));
   app.use('/vendor/three/examples/jsm', express.static(path.join(ROOT, 'node_modules/three/examples/jsm'), { maxAge: '7d' }));
@@ -142,6 +147,17 @@ export function createApp(options = {}) {
     if (client.ws && client.ws.readyState === 1) client.ws.send(JSON.stringify(msg));
   };
   const fail = (client, code, message) => send(client, { type: 'error', code, message });
+
+  /** 지금 얼마나 붐비는지, 성별별로 바로 앉을 수 있는지 */
+  function crowd() {
+    const admit = {};
+    for (const g of ['m', 'f']) {
+      const a = bar.admission(g);
+      const ahead = bar.queue[g].length;
+      admit[g] = { ok: a.ok && ahead === 0, reason: a.ok ? (ahead ? 'queue' : null) : a.reason, ahead };
+    }
+    return { counts: bar.counts(), waiting: { m: bar.queue.m.length, f: bar.queue.f.length }, capacity: SEAT_BY_ID.size, admit };
+  }
 
   function snapshot() {
     const users = [];
@@ -169,8 +185,7 @@ export function createApp(options = {}) {
       now: now(),
       users,
       queue,
-      counts: bar.counts(),
-      waiting: { m: bar.queue.m.length, f: bar.queue.f.length },
+      ...crowd(),
     };
   }
 
