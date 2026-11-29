@@ -866,6 +866,12 @@ input:disabled {
   background: var(--text);
   color: #111;
 }
+.pill.warn {
+  background: var(--amber);
+  border-color: transparent;
+  color: var(--amber-ink);
+  animation: blink 1.2s infinite;
+}
 .pill.danger {
   background: var(--danger);
   border-color: transparent;

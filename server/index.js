@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { Bar } from './bar.js';
+import { createStore } from './store.js';
+import { createIceProvider } from './turn.js';
 import { SEAT_BY_ID, areNeighbors, DRINK_IDS, DRINK_BY_ID, WALLET, AVATAR_COLORS } from '../shared/layout.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DEFAULT_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
 
 const NICK_A = ['조용한', '수줍은', '느긋한', '말랑한', '담백한', '포근한', '엉뚱한', '나른한', '솔직한', '반짝이는'];
 const NICK_B = ['하이볼', '소주잔', '맥주거품', '안주왕', '올빼미', '퇴근러', '단골', '달빛', '얼음', '레몬'];
@@ -39,10 +40,12 @@ export function createApp(options = {}) {
     graceMs = Number(process.env.GRACE_MS ?? 20000),
     ringMs = 30000,
     maxClients = Number(process.env.MAX_CLIENTS ?? 500),
-    iceServers = process.env.ICE_SERVERS ? JSON.parse(process.env.ICE_SERVERS) : DEFAULT_ICE,
+    ice = createIceProvider(), // 통화용 STUN/TURN
+    store = createStore(), // 지갑 저장소 (DATABASE_URL 이 있으면 Postgres)
     app = express(),
     now = Date.now, // 테스트에서 시계를 바꿔 끼울 수 있게
     tickMs = 2000,
+    heartbeatMs = 5000, // 다른 서버 인스턴스에 살아 있음을 알리는 주기
     dailyCoins = Number(process.env.DAILY_COINS ?? WALLET.daily),
     coinCap = Number(process.env.COIN_CAP ?? WALLET.cap),
     walletSecret = defaultWalletSecret(),
@@ -54,11 +57,18 @@ export function createApp(options = {}) {
   const bar = new Bar({ maxGap });
   const bySession = new Map();
   const byId = new Map();
+  // 서버가 여러 대로 늘어나면(Vercel 자동 확장) 손님이 서로 다른 바에 나뉜다. DB 가 있으면 서로의 존재를 알리고
+  // 첫 화면의 인원수에는 전체 합계를 보여 준다.
+  const instanceId = crypto.randomBytes(6).toString('base64url');
+  let cluster = null; // { instances, guests, waiting } — 살아 있는 인스턴스 전체의 합
 
   // ---------- 지갑(코인)과 체류 시간 ----------
   // 로그인이 없으므로 기기 ID 단위로 관리한다. 서버가 재시작돼도 이어지도록,
   // 서버가 서명한 지갑 사본을 브라우저가 보관했다가 다시 제시한다.
-  const wallets = new Map(); // device -> { balance, day, stayUntil }
+  const wallets = new Map(); // device -> { balance, day, stayUntil, graceUntil } (DB 가 있으면 그 캐시)
+  const persist = (w) => {
+    if (w.device) store.save(w.device, w);
+  };
   const dayKey = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10); // 한국 날짜
   const sign = (data) => crypto.createHmac('sha256', walletSecret).update(data).digest('base64url');
 
@@ -70,7 +80,12 @@ export function createApp(options = {}) {
       if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return null;
       const d = JSON.parse(token.data);
       if (d.device !== device || !Number.isFinite(d.balance) || !Number.isFinite(d.stayUntil)) return null;
-      return { balance: Math.max(0, Math.min(coinCap, Math.floor(d.balance))), day: String(d.day), stayUntil: Math.min(d.stayUntil, now() + 24 * 3600e3) };
+      return {
+        balance: Math.max(0, Math.min(coinCap, Math.floor(d.balance))),
+        day: String(d.day),
+        stayUntil: Math.min(d.stayUntil, now() + 24 * 3600e3),
+        graceUntil: Number.isFinite(d.graceUntil) ? Math.min(d.graceUntil, now() + 24 * 3600e3) : 0,
+      };
     } catch {
       return null;
     }
@@ -85,20 +100,25 @@ export function createApp(options = {}) {
     return true;
   }
 
-  function walletOf(device, token) {
+  async function walletOf(device, token) {
     let w = wallets.get(device);
     if (!w) {
-      w = restoreWallet(device, token) || { balance: 0, day: null, stayUntil: 0 };
+      // DB → (DB 가 없거나 비어 있으면) 브라우저가 가진 서명 사본 → 새 지갑
+      w = (store.enabled && (await store.load(device))) || restoreWallet(device, token) || { balance: 0, day: null, stayUntil: 0, graceUntil: 0 };
+      w.device = device;
       if (wallets.size >= 20000) wallets.delete(wallets.keys().next().value);
-      wallets.set(device, w);
+      if (!wallets.has(device)) wallets.set(device, w);
+      else w = wallets.get(device); // 같은 기기의 다른 탭이 먼저 불러왔다
     }
-    return { wallet: w, granted: grantDaily(w) };
+    const granted = grantDaily(w);
+    if (granted) persist(w);
+    return { wallet: w, granted };
   }
 
   /** 지갑이 바뀌면 같은 기기의 모든 탭에 알린다 */
   function sendWallet(client, granted = false) {
     const w = client.wallet;
-    const data = JSON.stringify({ device: client.device, balance: w.balance, day: w.day, stayUntil: w.stayUntil });
+    const data = JSON.stringify({ device: client.device, balance: w.balance, day: w.day, stayUntil: w.stayUntil, graceUntil: w.graceUntil || 0 });
     const msg = { type: 'wallet', balance: w.balance, stayUntil: w.stayUntil, orderBy: w.graceUntil || 0, cooldownMs: graceCooldownMs, now: now(), granted, token: { data, sig: sign(data) } };
     for (const c of byId.values()) if (c.wallet === w) send(c, msg);
   }
@@ -120,6 +140,7 @@ export function createApp(options = {}) {
     }
     client.graceLeft = 0;
     client.orderedAt = 0;
+    persist(w);
     sendWallet(client);
   }
 
@@ -129,6 +150,7 @@ export function createApp(options = {}) {
     if (!passActive(w) && w.graceUntil > now()) {
       client.graceLeft = w.graceUntil - now();
       w.graceUntil = 0;
+      persist(w);
     }
   }
 
@@ -147,6 +169,10 @@ export function createApp(options = {}) {
   app.get('/api/status', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ...crowd(), seats: Object.fromEntries([...byId.values()].filter((c) => c.status === 'seated').map((c) => [bar.seatOf(c.id), c.profile.gender])) });
+  });
+  app.get('/api/cluster', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ instance: instanceId, region: process.env.VERCEL_REGION || null, cluster });
   });
   app.use('/shared', express.static(path.join(ROOT, 'shared')));
   app.use('/vendor/three/build', express.static(path.join(ROOT, 'node_modules/three/build'), { maxAge: '7d' }));
@@ -171,7 +197,9 @@ export function createApp(options = {}) {
       const ahead = bar.queue[g].length;
       admit[g] = { ok: a.ok && ahead === 0, reason: a.ok ? (ahead ? 'queue' : null) : a.reason, ahead };
     }
-    return { counts: bar.counts(), waiting: { m: bar.queue.m.length, f: bar.queue.f.length }, capacity: SEAT_BY_ID.size, admit };
+    const c = bar.counts();
+    const elsewhere = cluster && cluster.instances > 1 ? { instances: cluster.instances, guests: Math.max(0, cluster.guests - c.m - c.f) } : null;
+    return { counts: c, waiting: { m: bar.queue.m.length, f: bar.queue.f.length }, capacity: SEAT_BY_ID.size, admit, elsewhere };
   }
 
   function snapshot() {
@@ -428,6 +456,7 @@ export function createApp(options = {}) {
       w.stayUntil = Math.max(w.stayUntil, now()) + drink.minutes * 60e3 * stayScale;
       w.graceUntil = 0;
       client.unpaid = false;
+      persist(w);
       client.profile.drink = msg.drink;
       client.orderedAt = now();
       sendWallet(client);
@@ -447,9 +476,14 @@ export function createApp(options = {}) {
     },
   };
 
-  function hello(ws, msg) {
+  async function hello(ws, msg) {
     const session = typeof msg.session === 'string' && /^[\w-]{16,64}$/.test(msg.session) ? msg.session : null;
     if (!session) return null;
+    const [{ wallet, granted }, iceServers] = await Promise.all([
+      walletOf(typeof msg.device === 'string' && /^[\w-]{16,64}$/.test(msg.device) ? msg.device : session, msg.wallet),
+      ice.get(),
+    ]);
+    if (ws.readyState !== 1 || ws.client) return null; // 기다리는 사이 끊겼거나 이미 처리됨
     let client = bySession.get(session);
     if (client) {
       // 재접속(새로고침·네트워크 끊김): 앉아 있던 자리/대기 순번 유지
@@ -472,8 +506,7 @@ export function createApp(options = {}) {
       bySession.set(session, client);
       byId.set(client.id, client);
     }
-    const { wallet, granted } = walletOf(client.device, msg.wallet);
-    client.wallet = wallet;
+    client.wallet = wallets.get(client.device) || wallet;
     client.ws = ws;
     ws.client = client;
     sendWallet(client, granted); // welcome 보다 먼저: 화면이 자리 상태를 그릴 때 코인·남은 시간을 알고 있도록
@@ -509,7 +542,12 @@ export function createApp(options = {}) {
       }
       if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
       if (msg.type === 'hello') {
-        if (!ws.client) hello(ws, msg);
+        if (!ws.client && !ws.helloPending) {
+          ws.helloPending = true;
+          hello(ws, msg)
+            .catch((err) => console.error('hello error', err))
+            .finally(() => (ws.helloPending = false));
+        }
         return;
       }
       const client = ws.client;
@@ -545,10 +583,24 @@ export function createApp(options = {}) {
   }, 25000);
 
   // 시간이 다 된 손님은 내보내고, 날짜가 바뀌면 접속 중인 손님에게도 코인을 지급한다
+  function announce() {
+    const c = bar.counts();
+    return store.heartbeat({ id: instanceId, region: process.env.VERCEL_REGION || null, guests: c.m + c.f, waiting: bar.queue.m.length + bar.queue.f.length, now: now(), staleMs: heartbeatMs * 3 }).then((r) => {
+      const was = cluster?.instances || 1;
+      cluster = r;
+      if (r && r.instances > 1 && was <= 1) console.warn(`[cluster] 서버 인스턴스 ${r.instances}개가 동시에 떠 있어 손님이 나뉘어 있을 수 있습니다`);
+    });
+  }
+  const beater = store.enabled ? setInterval(announce, heartbeatMs) : null;
+  if (store.enabled) announce();
+
   const ticker = setInterval(() => {
     let changed = false;
     for (const c of byId.values()) {
-      if (grantDaily(c.wallet)) sendWallet(c, true);
+      if (grantDaily(c.wallet)) {
+        persist(c.wallet);
+        sendWallet(c, true);
+      }
       if (c.status === 'seated' && c.wallet.stayUntil <= now() && !(c.wallet.graceUntil > now())) {
         leaveBar(c, 'left');
         // 한 잔도 주문하지 않았으면 noorder, 산 시간을 다 썼으면 timeup
@@ -562,15 +614,16 @@ export function createApp(options = {}) {
   function close() {
     clearInterval(heartbeat);
     clearInterval(ticker);
+    if (beater) clearInterval(beater);
     for (const c of byId.values()) {
       if (c.graceTimer) clearTimeout(c.graceTimer);
       if (c.callTimer) clearTimeout(c.callTimer);
     }
     for (const ws of wss.clients) ws.terminate();
-    return new Promise((resolve) => wss.close(() => server.close(resolve)));
+    return new Promise((resolve) => wss.close(() => server.close(resolve))).then(() => store.close((device) => wallets.get(device)));
   }
 
-  return { server, bar, wallets, close };
+  return { server, bar, wallets, store, close };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

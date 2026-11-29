@@ -107,7 +107,7 @@ export class Voice extends EventTarget {
     pc.ontrack = (e) => {
       this.remote = e.streams[0] || new MediaStream([e.track]);
       this.audioEl.srcObject = this.remote;
-      this.audioEl.play().catch(() => {});
+      this.#play();
       this.#meter();
     };
     pc.onconnectionstatechange = () => {
@@ -173,6 +173,21 @@ export class Voice extends EventTarget {
     } catch (err) {
       console.warn('rtc signal error', err);
     }
+  }
+
+  /** 재생이 막히면(iOS 자동 재생 제한 등) 화면에서 손으로 켤 수 있게 알린다 */
+  #play() {
+    const p = this.audioEl.play();
+    if (!p?.catch) return;
+    p.then(() => this.dispatchEvent(new CustomEvent('audio', { detail: { blocked: false } }))).catch(() => {
+      if (this.state !== 'idle') this.dispatchEvent(new CustomEvent('audio', { detail: { blocked: true } }));
+    });
+  }
+
+  /** 사용자 터치로 소리 다시 켜기 */
+  resumeAudio() {
+    this.audioCtx?.resume?.();
+    this.#play();
   }
 
   /** 말하는 중 표시를 위한 음량 측정 */

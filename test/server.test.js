@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import WebSocket from 'ws';
 import { createApp } from '../server/index.js';
+import { createStore } from '../server/store.js';
+import { createIceProvider } from '../server/turn.js';
+import { newDb } from 'pg-mem';
 import { areNeighbors, SEATS } from '../shared/layout.js';
 
 async function boot(options) {
@@ -505,5 +508,119 @@ test('통화가 서버 쪽 사정으로 끝나면(자리 이동·퇴장) 양쪽 
     assert.equal((await b.next((m) => m.type === 'call' && m.action === 'end')).reason, 'moved');
   } finally {
     await app.close();
+  }
+});
+
+// ---------- DB 저장소 · TURN ----------
+test('DB 가 있으면 코인·산 시간·주문 마감이 서버를 재시작해도 그대로이고, 옛 사본으로 되돌릴 수 없다', async () => {
+  let clock = Date.UTC(2026, 10, 18, 3);
+  const { Pool } = newDb().adapters.createPg();
+  const pool = new Pool();
+  const dev = device();
+  let oldToken;
+  const first = await boot({ now: () => clock, store: createStore({ pool }) });
+  try {
+    const a = connect(first.url, undefined, { device: dev });
+    await a.ready;
+    a.send({ type: 'join', gender: 'm', name: 'a', color: 0 });
+    await a.type('seated');
+    oldToken = (await wallet(a, (m) => m.balance === 20)).token;
+    a.send({ type: 'order', drink: 'martini' }); // 7코인 · 30분
+    await wallet(a, (m) => m.balance === 13);
+  } finally {
+    await first.close();
+  }
+  const { rows } = await pool.query('SELECT balance, stay_until FROM wallets WHERE device = $1', [dev]);
+  assert.equal(rows[0].balance, 13);
+  assert.equal(Number(rows[0].stay_until), clock + 30 * MIN);
+
+  clock += 5 * MIN;
+  const second = await boot({ now: () => clock, store: createStore({ pool }) });
+  try {
+    // 코인을 쓰기 전의 사본을 내밀어도 DB 가 우선
+    const b = connect(second.url, undefined, { device: dev, wallet: oldToken });
+    await b.ready;
+    const w = await wallet(b);
+    assert.equal(w.balance, 13);
+    assert.equal(w.stayUntil, clock + 25 * MIN);
+    assert.equal(w.granted, false);
+    b.send({ type: 'join', gender: 'm', name: 'a', color: 0 });
+    await b.type('seated');
+    assert.equal((await wallet(b)).orderBy, 0, '산 시간이 남아 있어 주문 마감이 없다');
+  } finally {
+    await second.close();
+  }
+});
+
+test('주문 없이 쫓겨난 뒤의 재입장 제한도 DB 에 남는다', async () => {
+  let clock = Date.UTC(2026, 10, 18, 3);
+  const { Pool } = newDb().adapters.createPg();
+  const pool = new Pool();
+  const dev = device();
+  const first = await boot({ now: () => clock, store: createStore({ pool }), tickMs: 20 });
+  try {
+    const a = connect(first.url, undefined, { device: dev });
+    await a.ready;
+    a.send({ type: 'join', gender: 'm', name: 'a', color: 0 });
+    await a.type('seated');
+    clock += 4 * MIN;
+    assert.equal((await a.type('left')).reason, 'noorder');
+  } finally {
+    await first.close();
+  }
+  const second = await boot({ now: () => clock, store: createStore({ pool }) });
+  try {
+    const b = connect(second.url, undefined, { device: dev });
+    await b.ready;
+    b.send({ type: 'join', gender: 'm', name: 'a', color: 0 });
+    assert.equal((await b.type('error')).code, 'cooldown');
+  } finally {
+    await second.close();
+  }
+});
+
+test('Cloudflare TURN 키가 있으면 접속할 때 TURN 자격을 받아 건네고, 실패하면 STUN 으로 넘어간다', async () => {
+  let calls = 0;
+  const fetchFn = async () => {
+    calls++;
+    if (calls === 1) return { ok: true, json: async () => ({ iceServers: { urls: ['turn:turn.example:3478'], username: 'u', credential: 'c' } }) };
+    return { ok: false, status: 500 };
+  };
+  const ice = createIceProvider({ keyId: 'k', keyToken: 't', fetchFn, log: () => {} });
+  const app = await boot({ ice });
+  try {
+    const a = connect(app.url);
+    const w1 = await a.ready;
+    assert.ok(w1.iceServers.some((s) => String(s.urls).startsWith('turn:')), 'TURN 서버가 포함된다');
+    const b = connect(app.url);
+    await b.ready;
+    assert.equal(calls, 1, '유효한 동안에는 다시 요청하지 않는다');
+  } finally {
+    await app.close();
+  }
+  const broken = createIceProvider({ keyId: 'k', keyToken: 't', fetchFn: async () => ({ ok: false, status: 403 }), log: () => {} });
+  const servers = await broken.get();
+  assert.ok(servers.every((s) => !String(s.urls).startsWith('turn:')) && servers.length > 0, 'STUN 만으로 계속 동작');
+});
+
+test('DB 가 있으면 서버 인스턴스끼리 서로를 알아보고 전체 인원을 합산한다', async () => {
+  let clock = Date.UTC(2026, 10, 18, 3);
+  const { Pool } = newDb().adapters.createPg();
+  const pool = new Pool();
+  const a = await boot({ now: () => clock, store: createStore({ pool }), heartbeatMs: 30 });
+  const b = await boot({ now: () => clock, store: createStore({ pool }), heartbeatMs: 30 });
+  try {
+    const x = await enter(a.url, 'm', 'x');
+    await x.type('seated');
+    const y = await enter(b.url, 'f', 'y');
+    await y.type('seated');
+    await new Promise((r) => setTimeout(r, 120));
+    const res = await fetch(`http://127.0.0.1:${a.server.address().port}/api/status`);
+    const s = await res.json();
+    assert.deepEqual(s.counts, { m: 1, f: 0 });
+    assert.deepEqual(s.elsewhere, { instances: 2, guests: 1 }, '다른 인스턴스의 손님 1명');
+  } finally {
+    await a.close();
+    await b.close();
   }
 });

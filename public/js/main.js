@@ -874,6 +874,7 @@ voice.addEventListener('change', (e) => {
   $('callbar').hidden = vs === 'idle' || vs === 'ringing';
   $('callbar').dataset.state = vs;
   $('muteBtn').hidden = vs !== 'active';
+  if (vs === 'idle') $('soundBtn').hidden = true;
   $('callTime').textContent = '';
   $('hangBtn').textContent = vs === 'calling' ? '취소' : '끊기';
 
@@ -905,6 +906,12 @@ voice.addEventListener('change', (e) => {
   }
   if (state.phase === 'seated') renderTabs();
 });
+
+voice.addEventListener('audio', (e) => {
+  $('soundBtn').hidden = !e.detail.blocked;
+  if (e.detail.blocked) toast('소리가 꺼져 있어요. "소리 켜기"를 눌러 주세요', 5000);
+});
+$('soundBtn').onclick = () => voice.resumeAudio();
 
 voice.addEventListener('level', (e) => {
   scene.setSpeaking(state.myId, e.detail.local);

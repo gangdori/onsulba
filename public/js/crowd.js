@@ -46,7 +46,8 @@
     if (!el) return;
     el.dataset.level = level[0];
     document.getElementById('crowdLevel').textContent = level[1];
-    document.getElementById('crowdCount').textContent = '지금 ' + total + '명 · 빈자리 ' + (cap - total) + (wait ? ' · 대기 ' + wait + '명' : '');
+    var elsewhere = s.elsewhere && s.elsewhere.guests > 0 ? ' · 다른 층에 ' + s.elsewhere.guests + '명' : '';
+    document.getElementById('crowdCount').textContent = '지금 ' + total + '명 · 빈자리 ' + (cap - total) + (wait ? ' · 대기 ' + wait + '명' : '') + elsewhere;
     draw(s);
 
     var note = document.getElementById('crowdNote');
@@ -74,7 +75,7 @@
     fromState: function (m) {
       var seats = {};
       for (var i = 0; i < m.users.length; i++) seats[m.users[i].seatId] = m.users[i].gender;
-      render({ counts: m.counts, waiting: m.waiting, capacity: m.capacity, admit: m.admit, seats: seats });
+      render({ counts: m.counts, waiting: m.waiting, capacity: m.capacity, admit: m.admit, elsewhere: m.elsewhere, seats: seats });
     },
     setGender: function (g) {
       selected = g;
