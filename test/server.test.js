@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import WebSocket from 'ws';
 import { createApp } from '../server/index.js';
-import { areNeighbors } from '../shared/layout.js';
+import { areNeighbors, SEATS } from '../shared/layout.js';
 
 async function boot(options) {
   const app = createApp({ graceMs: 150, ringMs: 300, ...options });
@@ -388,5 +388,122 @@ test('서버가 재시작돼도 서명된 지갑 사본으로 잔액과 지급 �
     assert.equal((await wallet(c)).balance, 20, '위조된 사본은 무시하고 새 지갑으로');
   } finally {
     await second.close();
+  }
+});
+
+test('탭을 닫고 바로 다시 열면(같은 기기, 새 세션) 옛 자리를 비우고 바로 들어온다', async () => {
+  const app = await boot({ graceMs: 5000 });
+  try {
+    const dev = device();
+    const a = connect(app.url, undefined, { device: dev });
+    await a.ready;
+    a.send({ type: 'join', gender: 'm', name: 'a', color: 0 });
+    await a.type('seated');
+    a.ws.close(); // 탭 닫음 → 서버는 잠시 자리를 지켜 준다
+    await new Promise((r) => setTimeout(r, 50));
+    const b = connect(app.url, undefined, { device: dev });
+    await b.ready;
+    b.send({ type: 'join', gender: 'm', name: 'a', color: 0 });
+    await b.type('seated');
+    assert.deepEqual(app.bar.counts(), { m: 1, f: 0 }, '옛 탭의 자리는 정리되고 새 탭만 앉아 있다');
+
+    // 살아 있는 탭이 있으면 여전히 막는다
+    const c = connect(app.url, undefined, { device: dev });
+    await c.ready;
+    c.send({ type: 'join', gender: 'm', name: 'a', color: 0 });
+    assert.equal((await c.type('error')).code, 'duplicate');
+  } finally {
+    await app.close();
+  }
+});
+
+test('줄 서는 동안에는 주문 마감이 멈추고, 앉으면 남은 시간부터 이어진다', async () => {
+  let clock = Date.UTC(2026, 10, 18, 3);
+  const app = await boot({ now: () => clock, maxGap: 1, tickMs: 20 });
+  try {
+    const a = connect(app.url, undefined, { device: device() });
+    const am = await a.ready;
+    a.send({ type: 'join', gender: 'm', name: 'a', color: 0 });
+    await a.type('seated');
+    await wallet(a, (m) => m.orderBy === clock + 3 * MIN);
+
+    clock += 1 * MIN; // 1분 쓰고 나갔다가
+    a.send({ type: 'leave' });
+    await a.type('left');
+    const other = connect(app.url, undefined, { device: device() });
+    await other.ready;
+    other.send({ type: 'join', gender: 'm', name: 'o', color: 0 }); // 남성이 먼저 앉아 성비가 기움
+    await other.type('seated');
+    other.send({ type: 'order', drink: 'martini' }); // 30분 머문다
+    await wallet(other, (m) => m.stayUntil > 0);
+    a.send({ type: 'join', gender: 'm', name: 'a', color: 0 });
+    await a.type('waiting');
+
+    clock += 10 * MIN; // 오래 기다려도 마감은 줄지 않는다
+    await new Promise((r) => setTimeout(r, 60));
+    assert.deepEqual(app.bar.queueInfo(am.id), { position: 1, total: 1, reason: 'ratio' });
+
+    const f = connect(app.url, undefined, { device: device() });
+    await f.ready;
+    f.send({ type: 'join', gender: 'f', name: 'f', color: 0 });
+    await f.type('seated');
+    await a.type('seated');
+    const w = await wallet(a, (m) => m.orderBy > 0);
+    assert.equal(w.orderBy, clock + 2 * MIN, '남아 있던 2분이 그대로');
+  } finally {
+    await app.close();
+  }
+});
+
+test('줄 서는 사이 산 시간이 끝났는데 코인도 없으면 앉히지 않고 돌려보낸다', async () => {
+  let clock = Date.UTC(2026, 10, 18, 3);
+  const app = await boot({ now: () => clock, maxGap: 1, dailyCoins: 3, tickMs: 20 });
+  try {
+    const a = connect(app.url, undefined, { device: device() });
+    await a.ready;
+    a.send({ type: 'join', gender: 'm', name: 'a', color: 0 });
+    await a.type('seated');
+    a.send({ type: 'order', drink: 'shirley' }); // 3코인 전부 → 15분
+    await wallet(a, (m) => m.balance === 0);
+    a.send({ type: 'leave' });
+    await a.type('left');
+    const other = connect(app.url, undefined, { device: device() });
+    await other.ready;
+    other.send({ type: 'join', gender: 'm', name: 'o', color: 0 });
+    await other.type('seated');
+    a.send({ type: 'join', gender: 'm', name: 'a', color: 0 }); // 산 시간이 있어 줄에는 설 수 있다
+    await a.type('waiting');
+
+    clock += 20 * MIN; // 기다리는 동안 산 시간이 끝남
+    const f = connect(app.url, undefined, { device: device() });
+    await f.ready;
+    f.send({ type: 'join', gender: 'f', name: 'f', color: 0 });
+    await f.type('seated');
+    assert.equal((await a.type('left')).reason, 'no_coins');
+    assert.deepEqual(app.bar.counts(), { m: 1, f: 1 });
+  } finally {
+    await app.close();
+  }
+});
+
+test('통화가 서버 쪽 사정으로 끝나면(자리 이동·퇴장) 양쪽 모두 알림을 받는다', async () => {
+  const app = await boot({ maxGap: 5 });
+  try {
+    const a = await enter(app.url, 'm', 'a');
+    await a.type('seated');
+    const b = await enter(app.url, 'f', 'b');
+    await b.type('seated');
+    a.send({ type: 'call', action: 'invite', to: b.me.id });
+    await b.next((m) => m.type === 'call' && m.action === 'invite');
+    b.send({ type: 'call', action: 'accept', to: a.me.id });
+    await a.next((m) => m.type === 'call' && m.action === 'accept');
+    const free = SEATS.find((s) => s.gender === 'm' && s.id !== app.bar.seatOf(a.me.id) && !app.bar.userAt(s.id)).id;
+    a.send({ type: 'move', seatId: free });
+    const mine = await a.next((m) => m.type === 'call' && m.action === 'end');
+    assert.equal(mine.reason, 'moved');
+    assert.equal(mine.from, b.me.id);
+    assert.equal((await b.next((m) => m.type === 'call' && m.action === 'end')).reason, 'moved');
+  } finally {
+    await app.close();
   }
 });

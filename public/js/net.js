@@ -2,15 +2,16 @@
 export class Net extends EventTarget {
   constructor() {
     super();
+    const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : [8, 4, 4, 4, 12].map((n) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('')).join('-'));
     this.session = sessionStorage.getItem('onsulba.session');
     if (!this.session) {
-      this.session = crypto.randomUUID();
+      this.session = uuid();
       sessionStorage.setItem('onsulba.session', this.session);
     }
     // 지갑(코인)은 기기 단위: 기기 ID 와, 서버가 서명해 준 지갑 사본을 보관한다
     this.device = localStorage.getItem('onsulba.device');
     if (!this.device) {
-      this.device = crypto.randomUUID();
+      this.device = uuid();
       localStorage.setItem('onsulba.device', this.device);
     }
     this.on('wallet', (m) => {
@@ -74,6 +75,6 @@ export class Net extends EventTarget {
 
   send(msg) {
     if (this.ws.readyState === WebSocket.OPEN && this.connected) this.ws.send(JSON.stringify(msg));
-    else if (['chat', 'rtc', 'order', 'call'].includes(msg.type) && this.outbox.length < 30) this.outbox.push(msg);
+    else if (['chat', 'rtc', 'order', 'call', 'leave', 'move', 'emote'].includes(msg.type) && this.outbox.length < 30) this.outbox.push(msg);
   }
 }

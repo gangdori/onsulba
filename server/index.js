@@ -70,7 +70,7 @@ export function createApp(options = {}) {
       if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return null;
       const d = JSON.parse(token.data);
       if (d.device !== device || !Number.isFinite(d.balance) || !Number.isFinite(d.stayUntil)) return null;
-      return { balance: Math.max(0, Math.min(coinCap, Math.floor(d.balance))), day: String(d.day), stayUntil: d.stayUntil };
+      return { balance: Math.max(0, Math.min(coinCap, Math.floor(d.balance))), day: String(d.day), stayUntil: Math.min(d.stayUntil, now() + 24 * 3600e3) };
     } catch {
       return null;
     }
@@ -114,10 +114,25 @@ export function createApp(options = {}) {
   function startStay(client) {
     const w = client.wallet;
     client.unpaid = !passActive(w);
-    if (client.unpaid && !(w.graceUntil > now())) w.graceUntil = now() + orderGraceMs;
+    if (client.unpaid) {
+      if (client.graceLeft) w.graceUntil = now() + client.graceLeft; // 줄 서는 동안 멈춰 둔 마감을 이어 간다
+      else if (!(w.graceUntil > now())) w.graceUntil = now() + orderGraceMs;
+    }
+    client.graceLeft = 0;
     client.orderedAt = 0;
     sendWallet(client);
   }
+
+  /** 줄에 서는 동안에는 주문 마감 시계를 멈춘다 */
+  function pauseDeadline(client) {
+    const w = client.wallet;
+    if (!passActive(w) && w.graceUntil > now()) {
+      client.graceLeft = w.graceUntil - now();
+      w.graceUntil = 0;
+    }
+  }
+
+  const canAfford = (w) => passActive(w) || w.balance >= MIN_PRICE;
 
   // ---------- HTTP ----------
   app.disable('x-powered-by');
@@ -199,9 +214,18 @@ export function createApp(options = {}) {
   }
 
   function seatAdmitted(ids) {
-    for (const id of ids) {
+    const pending = [...ids];
+    while (pending.length) {
+      const id = pending.shift();
       const c = byId.get(id);
       if (!c) continue;
+      if (!canAfford(c.wallet)) {
+        // 줄 서는 사이 산 시간이 끝났는데 코인도 없다: 앉혀 봐야 주문을 못 하니 돌려보낸다
+        pending.push(...bar.leave(id));
+        c.status = 'lobby';
+        send(c, { type: 'left', reason: 'no_coins' });
+        continue;
+      }
       c.status = 'seated';
       startStay(c);
       send(c, { type: 'seated', seatId: bar.seatOf(id), fromQueue: true });
@@ -215,12 +239,13 @@ export function createApp(options = {}) {
     client.call = null;
   }
 
-  /** 통화(또는 신호 중인 통화)를 끊고 상대에게 알린다. */
+  /** 통화(또는 신호 중인 통화)를 끊고 양쪽 모두에게 알린다. */
   function endCall(client, reason) {
     if (!client.call) return false;
     const wasActive = client.call.state === 'active';
     const peer = byId.get(client.call.peer);
     clearCall(client);
+    if (reason !== 'hangup') send(client, { type: 'call', action: 'end', from: peer?.id ?? null, reason });
     if (peer && peer.call?.peer === client.id) {
       clearCall(peer);
       send(peer, { type: 'call', action: 'end', from: client.id, reason });
@@ -233,6 +258,7 @@ export function createApp(options = {}) {
     if (action === 'invite') {
       const peer = byId.get(msg.to);
       if (client.call) return fail(client, 'call_busy', '이미 통화 중이에요.');
+      if (!allow(client, 2)) return fail(client, 'rate_limited', '잠시 뒤에 다시 시도해 주세요.');
       if (!peer || peer.status !== 'seated' || !areNeighbors(bar.seatOf(client.id), bar.seatOf(peer.id))) {
         return fail(client, 'not_neighbor', '옆자리 손님에게만 통화를 걸 수 있어요.');
       }
@@ -241,16 +267,14 @@ export function createApp(options = {}) {
       client.call = { peer: peer.id, state: 'out' };
       peer.call = { peer: client.id, state: 'in' };
       client.callTimer = setTimeout(() => {
-        if (client.call?.state === 'out') {
-          send(client, { type: 'call', action: 'end', from: peer.id, reason: 'timeout' });
-          endCall(client, 'timeout');
-        }
+        if (client.call?.state === 'out') endCall(client, 'timeout');
       }, ringMs);
       send(peer, { type: 'call', action: 'invite', from: client.id });
       send(client, { type: 'call', action: 'ringing', from: peer.id });
       return;
     }
     if (!client.call) return;
+    if (typeof msg.to === 'string' && msg.to !== client.call.peer) return; // 지난 통화에 대한 늦은 응답
     const peer = byId.get(client.call.peer);
     if (action === 'accept' && client.call.state === 'in' && peer) {
       if (peer.callTimer) clearTimeout(peer.callTimer);
@@ -280,12 +304,13 @@ export function createApp(options = {}) {
     return wasActive;
   }
 
-  function removeClient(client) {
+  function removeClient(client, announce = true) {
     if (client.graceTimer) clearTimeout(client.graceTimer);
+    client.graceTimer = null;
     leaveBar(client, 'left');
     bySession.delete(client.session);
     byId.delete(client.id);
-    broadcastState();
+    if (announce) broadcastState();
   }
 
   function allow(client, cost = 1, capacity = 8, perSec = 2) {
@@ -302,10 +327,12 @@ export function createApp(options = {}) {
     join(client, msg) {
       const gender = msg.gender === 'm' || msg.gender === 'f' ? msg.gender : null;
       if (!gender) return fail(client, 'bad_request', '성별을 선택해 주세요.');
-      for (const c of byId.values()) {
-        if (c !== client && c.device === client.device && c.status !== 'lobby') {
-          return fail(client, 'duplicate', '이미 다른 탭에서 입장해 있어요.');
-        }
+      if (!allow(client, 2)) return fail(client, 'rate_limited', '잠시 뒤에 다시 시도해 주세요.');
+      for (const c of [...byId.values()]) {
+        if (c === client || c.device !== client.device || c.status === 'lobby') continue;
+        // 같은 기기의 옛 탭이 이미 끊겨 있으면(탭을 닫고 다시 연 경우) 그 자리를 비우고 들어온다
+        if (!c.ws) removeClient(c, false);
+        else return fail(client, 'duplicate', '이미 다른 탭에서 입장해 있어요.');
       }
       const w = client.wallet;
       if (!passActive(w)) {
@@ -332,6 +359,7 @@ export function createApp(options = {}) {
         send(client, { type: 'seated', seatId: r.seatId, profile: client.profile });
       } else {
         client.status = 'waiting';
+        pauseDeadline(client);
         send(client, { type: 'waiting', profile: client.profile });
       }
       seatAdmitted(r.admitted);
@@ -347,6 +375,7 @@ export function createApp(options = {}) {
 
     move(client, msg) {
       if (client.status !== 'seated') return;
+      if (!allow(client, 2)) return fail(client, 'rate_limited', '잠시 뒤에 다시 시도해 주세요.');
       const r = bar.move(client.id, msg.seatId);
       if (!r.ok) {
         const why = { gender: '성비를 맞추기 위해 이 자리는 앉을 수 없어요.', taken: '이미 다른 손님이 앉은 자리예요.' };
@@ -447,6 +476,7 @@ export function createApp(options = {}) {
     client.wallet = wallet;
     client.ws = ws;
     ws.client = client;
+    sendWallet(client, granted); // welcome 보다 먼저: 화면이 자리 상태를 그릴 때 코인·남은 시간을 알고 있도록
     send(client, {
       type: 'welcome',
       id: client.id,
@@ -457,7 +487,6 @@ export function createApp(options = {}) {
       iceServers,
       maxGap,
     });
-    sendWallet(client, granted);
     if (client.status === 'lobby') {
       send(client, snapshot());
     } else {

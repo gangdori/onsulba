@@ -106,6 +106,7 @@ test('걷는 경로는 카운터와 다른 스툴을 지나가지 않는다', ()
         const p = { x: prev.x + (next.x - prev.x) * t, z: prev.z + (next.z - prev.z) * t };
         assert.ok(!blocked(p), `${label}: 카운터를 통과 (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`);
         assert.ok(p.x < NAV.wallX - 0.3 || Math.abs(p.z - NAV.doorZ) < 0.6 || p.x > NAV.wallX + 0.3, `${label}: 벽을 통과`);
+        if (Math.abs(p.z - NAV.rope.z) < 0.03) assert.ok(p.x < NAV.rope.x0 - 0.25 || p.x > NAV.rope.x1 + 0.25, `${label}: 로프를 통과 (x=${p.x.toFixed(2)})`);
         for (const s of SEATS) {
           if (ends.includes(s.id)) continue;
           assert.ok(Math.hypot(p.x - s.x, p.z - s.z) > 0.45, `${label}: ${s.id} 스툴과 겹침`);
@@ -121,9 +122,36 @@ test('걷는 경로는 카운터와 다른 스툴을 지나가지 않는다', ()
   for (const to of SEATS) {
     check(NAV.elevator, null, { seatId: to.id }, `엘리베이터→${to.id}`);
     check(queueSlot(7), null, { seatId: to.id }, `대기줄→${to.id}`);
+    check(queueSlot(0), null, { seatId: to.id }, `대기줄 맨 앞→${to.id}`);
+    check({ x: 11.0, z: NAV.doorZ }, null, { point: NAV.elevator }, `문턱→엘리베이터`);
     check(to, to.id, { point: NAV.elevator }, `${to.id}→엘리베이터`);
     check({ x: to.bayX ?? to.x, z: to.bayX == null ? 1.2 : to.z }, null, { seatId: '1-4' }, `${to.id} 앞에서 방향 전환`);
     for (const from of SEATS) if (from.id !== to.id) check(from, from.id, { seatId: to.id }, `${from.id}→${to.id}`);
+  }
+});
+
+test('엘리베이터 ↔ 대기 줄 ↔ 문 사이를 걸을 때 로프를 넘지 않는다', () => {
+  const crosses = (a, b) => {
+    for (let t = 0; t <= 1; t += 0.01) {
+      const z = a.z + (b.z - a.z) * t;
+      const x = a.x + (b.x - a.x) * t;
+      if (Math.abs(z - NAV.rope.z) < 0.02 && x > NAV.rope.x0 - 0.25 && x < NAV.rope.x1 + 0.25) return true;
+    }
+    return false;
+  };
+  const walk = (from, target) => {
+    const route = walkRoute(from, null, target);
+    let prev = from;
+    for (const p of route) {
+      assert.ok(!crosses(prev, p), `${JSON.stringify(from)} → ${JSON.stringify(target)} 로프 통과`);
+      prev = p;
+    }
+  };
+  for (let i = 0; i < 12; i++) {
+    walk(NAV.elevator, { point: queueSlot(i) });
+    walk(queueSlot(i), { point: NAV.elevator });
+    walk(queueSlot(i), { seatId: '1-4' });
+    for (let j = 0; j < 12; j++) if (j !== i) walk(queueSlot(i), { point: queueSlot(j) });
   }
 });
 

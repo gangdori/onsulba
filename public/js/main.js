@@ -38,6 +38,9 @@ const state = {
   view: 'bar',
   wallet: { balance: null, stayUntil: 0, orderBy: 0, skew: 0 }, // 코인, 산 시간의 끝, 첫 주문 마감 (서버 시계 기준)
   calling: false, // 직원을 불러 놓고 기다리는 중
+  pendingOrder: null, // 서버 응답을 기다리는 주문
+  joinPending: false, // 입장 요청을 보내고 답을 기다리는 중
+  lastChat: '', // 마지막으로 보낸 말 (거절되면 되돌려 둔다)
   needOrder: false, // 자리에 앉으면 바로 직원을 불러야 하는지
 };
 
@@ -155,6 +158,8 @@ async function goUp() {
 /** 다시 1층 골목으로 */
 async function goStreet() {
   state.wantsIn = false;
+  state.joinPending = false;
+  voice.hangup(); // 바를 떠나면 통화·마이크도 끝난다
   if (state.phase === 'street') return;
   await fade(true, 350);
   setPhase('street');
@@ -236,20 +241,34 @@ function syncEntry() {
   // 주문 없이 쫓겨난 직후에는 잠시 올라갈 수 없다
   const sinceKick = Date.now() + w.skew - w.orderBy;
   const blockedMin = !paid && w.orderBy && sinceKick >= 0 && sinceKick < (w.cooldownMs || 0) ? Math.ceil((w.cooldownMs - sinceKick) / 60000) : 0;
+  // 주문 전에 나왔다가 다시 온 경우: 남은 주문 마감이 그대로 이어진다
+  const deadlineLeft = !paid && w.orderBy > Date.now() + w.skew ? Math.ceil(-sinceKick / 1000) : 0;
+  const tooLate = deadlineLeft > 0 && deadlineLeft < 25; // 올라가는 동안 마감이 끝난다
   $('walletLine').textContent = !known
     ? `자리에 앉으면 3분 안에 첫 잔을 주문해요. 값은 하루에 한 번 ${WALLET.daily}개씩 채워지는 ${WALLET.unit}으로 내요.`
     : paid && left > 5
       ? `⏳ 남은 시간 ${Math.ceil(left / 60)}분 — 바로 올라가서 이어 마셔요 · 🪙 ${w.balance}${WALLET.unit}`
-      : `🪙 ${w.balance}${WALLET.unit} 보유 (하루 한 번 ${WALLET.daily}${WALLET.unit} 충전) · 자리에 앉으면 3분 안에 첫 잔을 주문해요`;
+      : deadlineLeft
+        ? `⏰ 주문 마감까지 ${deadlineLeft}초 — 주문 전에 나오셨어요. 올라가면 바로 주문해야 해요 · 🪙 ${w.balance}${WALLET.unit}`
+        : `🪙 ${w.balance}${WALLET.unit} 보유 (하루 한 번 ${WALLET.daily}${WALLET.unit} 충전) · 자리에 앉으면 3분 안에 첫 잔을 주문해요`;
   const btn = $('enterBtn');
-  btn.disabled = !state.profile.gender || !enough || blockedMin > 0;
+  btn.disabled = !state.profile.gender || !enough || blockedMin > 0 || tooLate;
   btn.textContent = !state.profile.gender
     ? '성별을 선택해 주세요'
     : !enough
       ? `${WALLET.unit}이 부족해요 · 내일 다시 채워져요`
       : blockedMin
         ? `주문 없이 나가셨어요 · ${blockedMin}분 뒤에 다시 올라갈 수 있어요`
-        : '문 두드리고 올라가기';
+        : tooLate
+          ? '주문 마감이 거의 끝났어요 · 잠시 뒤 다시 올라올 수 있어요'
+          : '문 두드리고 올라가기';
+}
+
+/** "3분 안에" 대신 실제 남은 마감 시간으로 */
+function stayDeadlineText() {
+  const { left, paid } = stayInfo();
+  if (paid || !left) return '3분 안에 첫 잔을 주문해 주세요.';
+  return left >= 150 ? '3분 안에 첫 잔을 주문해 주세요.' : `${Math.ceil(left / 10) * 10}초 안에 첫 잔을 주문해 주세요.`;
 }
 
 // ---------- 코인 · 머무는 시간 ----------
@@ -262,6 +281,7 @@ function stayInfo() {
 }
 
 let warned = 0; // 이번 체류에서 이미 알린 단계
+let needOrderTimer;
 function tickStay() {
   const { left, paid } = stayInfo();
   $('coins').textContent = state.wallet.balance ?? '–';
@@ -286,6 +306,11 @@ net.on('wallet', (m) => {
   const longer = m.stayUntil > state.wallet.stayUntil || m.orderBy > state.wallet.orderBy;
   state.wallet = { balance: m.balance, stayUntil: m.stayUntil, orderBy: m.orderBy || 0, cooldownMs: m.cooldownMs || 0, skew: m.now - Date.now() };
   if (longer) warned = 0;
+  if (state.pendingOrder && longer) {
+    const d = state.pendingOrder;
+    state.pendingOrder = null;
+    toast(`${d.label} 주문 받았습니다. +${d.minutes}분, 금방 가져다 드릴게요 🍸`, 4000);
+  }
   if (m.granted && m.balance > 0) toast(`오늘의 ${WALLET.unit} ${WALLET.daily}개가 채워졌어요 🪙 (보유 ${m.balance})`, 4500);
   tickStay();
   syncEntry();
@@ -294,6 +319,7 @@ net.on('wallet', (m) => {
 
 function join() {
   state.wantsIn = true;
+  state.joinPending = true;
   net.send({ type: 'join', ...state.profile });
 }
 
@@ -305,6 +331,7 @@ net.on('status', ({ connected, replaced }) => {
   else if (replaced) {
     $('offline').textContent = '다른 탭에서 접속해 이 탭의 연결이 종료됐어요.';
     $('offline').hidden = false;
+    for (const b of document.querySelectorAll('#dock button, #dock input, #entryForm button, #cancelWait')) b.disabled = true;
   } else {
     // 서버가 주기적으로 연결을 갈아 끼우는 짧은 끊김은 알리지 않는다
     offlineTimer = setTimeout(() => ($('offline').hidden = false), 2500);
@@ -330,11 +357,13 @@ net.on('welcome', (m) => {
 });
 
 net.on('seated', (m) => {
+  state.joinPending = false;
   if (m.profile) state.profile = m.profile;
   onSeated(m.seatId, m);
 });
 
 net.on('waiting', () => {
+  state.joinPending = false;
   setPhase('waiting');
   scene.setView('foyer');
 });
@@ -358,12 +387,30 @@ net.on('left', async (m) => {
   await goStreet();
   if (m.reason === 'timeup') toast('시간이 다 됐어요. 한 잔 더 하려면 다시 올라오세요 🌙', 6000);
   if (m.reason === 'noorder') toast('3분 안에 주문하지 않아 자리에서 일어났어요. 잠시 뒤에 다시 올라올 수 있어요', 7000);
+  if (m.reason === 'no_coins') toast(`${WALLET.unit}이 없어 자리에 앉을 수 없었어요. 내일 다시 채워져요`, 7000);
 });
 
 net.on('error', (m) => {
+  const joinRejected = ['no_coins', 'cooldown', 'duplicate', 'queue_full', 'bad_request'].includes(m.code);
+  // 로비까지 올라왔는데 입장이 거절된 경우(코인 부족 등), 또는 재접속 후 다시 입장이 거절된 경우에는 1층으로
+  if (joinRejected && (state.phase === 'arriving' || state.joinPending)) {
+    toast(m.message || '입장할 수 없어요.', 6000);
+    return goStreet();
+  }
+  if (state.joinPending && m.code === 'rate_limited') return setTimeout(join, 1500);
+  if (state.pendingOrder && (m.code === 'no_coins' || m.code === 'rate_limited')) {
+    // 주문이 거절됨: 메뉴판을 다시 펼친다
+    state.pendingOrder = null;
+    toast(m.message, 5000);
+    if (state.phase === 'seated') openMenu('order');
+    return;
+  }
+  if (m.code === 'rate_limited' || m.code === 'not_neighbor') {
+    // 보내지 못한 말은 입력창에 돌려 둔다
+    const input = $('msg');
+    if (!input.value && state.lastChat) input.value = state.lastChat;
+  }
   toast(m.message || '문제가 생겼어요.', 4500);
-  // 로비까지 올라왔는데 입장이 거절된 경우(코인 부족 등)에는 다시 1층으로
-  if (state.phase === 'arriving' && ['no_coins', 'cooldown', 'duplicate', 'queue_full', 'bad_request'].includes(m.code)) goStreet();
 });
 
 net.on('state', (m) => {
@@ -403,9 +450,15 @@ net.on('emote', (m) => {
 
 function onSeated(seatId, { fromQueue, moved, silent } = {}) {
   const firstTime = state.phase !== 'seated';
+  const sameSeat = !firstTime && state.mySeat === seatId;
   const seat = SEAT_BY_ID.get(seatId);
   state.mySeat = seatId;
   state.wantsIn = true;
+  if (sameSeat && silent) {
+    // 잠깐 끊겼다 다시 붙은 것뿐: 보고 있던 화면을 그대로 둔다
+    refreshNeighbors();
+    return;
+  }
   if (firstTime || moved) {
     state.logs.clear();
     state.unread.clear();
@@ -413,11 +466,15 @@ function onSeated(seatId, { fromQueue, moved, silent } = {}) {
     $('log').dataset.key = '';
     state.prevNeighbors = null;
     state.tab = 'bar';
+    warned = 0;
     const paidNow = stayInfo().paid;
-    state.needOrder = !silent && !moved && !paidNow; // 자리에 앉는 순간 직원이 주문을 받으러 온다
+    // 아직 첫 잔을 주문하지 않았으면(자리를 옮겼든, 새로고침했든) 앉는 순간 직원이 주문을 받으러 온다
+    state.needOrder = !paidNow && !state.calling;
+    clearTimeout(needOrderTimer);
+    if (state.needOrder) needOrderTimer = setTimeout(() => state.needOrder && state.phase === 'seated' && (scene.onSelfSeated?.(), 0), 20000); // 화면이 멈춰 있어도 20초 안에는 부른다
     pushLog('bar', {
       system: true,
-      text: paidNow ? `${seat.bar + 1}번 바 자리예요. 남은 시간 동안 편히 계세요.` : `${seat.bar + 1}번 바 자리예요. 3분 안에 첫 잔을 주문해 주세요. 앉으면 직원이 주문을 받으러 와요.`,
+      text: paidNow ? `${seat.bar + 1}번 바 자리예요. 남은 시간 동안 편히 계세요.` : `${seat.bar + 1}번 바 자리예요. ${stayDeadlineText()} 앉으면 직원이 주문을 받으러 와요.`,
     });
   }
   setPhase('seated');
@@ -523,8 +580,9 @@ function appendLog(entry, scroll) {
 function renderLog() {
   const log = $('log');
   const key = tabKey();
-  if (log.dataset.key === String(key) && log.childElementCount) return;
-  log.dataset.key = String(key);
+  const cacheKey = key || `empty:${state.tab}`;
+  if (log.dataset.key === cacheKey && log.childElementCount) return;
+  log.dataset.key = cacheKey;
   log.replaceChildren();
   const list = (key && state.logs.get(key)) || [];
   if (list.length === 0) {
@@ -552,6 +610,7 @@ $('composer').onsubmit = (e) => {
   if (state.tab === 'bar') net.send({ type: 'chat', scope: 'bar', text });
   else if (state.neighbors[state.tab]) net.send({ type: 'chat', scope: 'dm', to: state.neighbors[state.tab].id, text });
   else return;
+  state.lastChat = text;
   input.value = '';
 };
 
@@ -583,9 +642,10 @@ function renderMenu() {
       sub.append(el('em', '', d.en), el('span', '', d.note), el('span', 'time', `+${d.minutes}분`));
       row.append(line, sub);
       row.onclick = () => {
+        state.pendingOrder = d;
         net.send({ type: 'order', drink: d.id });
         closeMenu(true);
-        toast(`${d.label} 주문 받았습니다. +${d.minutes}분, 금방 가져다 드릴게요 🍸`, 4000);
+        toast(`${d.label} 주문하는 중…`, 2500);
       };
       list.appendChild(row);
     }
@@ -689,6 +749,7 @@ function renderProfile() {
     if (seat.gender === state.profile.gender) {
       $('pfMeta').textContent = '여기로 옮겨 앉을 수 있어요';
       add('여기로 옮기기', 'primary', () => {
+        voice.hangup();
         net.send({ type: 'move', seatId: seat.id });
         closeProfile();
       });
@@ -728,6 +789,7 @@ function renderProfile() {
     if (free) {
       $('pfMeta').textContent += ' · 옆자리에 앉으면 대화할 수 있어요';
       add('옆자리로 옮기기', 'primary', () => {
+        voice.hangup();
         net.send({ type: 'move', seatId: free });
         closeProfile();
       });
@@ -758,6 +820,7 @@ scene.onPickSeat = (seatId) => {
   const seat = SEAT_BY_ID.get(seatId);
   if (state.moveMode) {
     if (seat.gender !== state.profile.gender) return toast(`${GENDER[seat.gender]} 손님 자리예요. 빛나는 자리를 골라 주세요.`);
+    voice.hangup();
     net.send({ type: 'move', seatId });
     return;
   }
@@ -864,6 +927,12 @@ if (window.visualViewport) {
   vv.addEventListener('resize', fit);
   vv.addEventListener('scroll', fit);
 }
+
+document.addEventListener('pointerdown', () => unlockAudio(), { once: true });
+document.addEventListener('visibilitychange', () => {
+  // 다른 앱에 갔다 돌아왔는데 아직 주문 전이면 바로 직원을 부른다 (화면이 멈춘 동안 아바타가 못 앉았을 수 있음)
+  if (!document.hidden && state.needOrder && state.phase === 'seated') scene.onSelfSeated?.();
+});
 
 buildEntry();
 setPhase('street');

@@ -57,21 +57,21 @@ export class Bar {
    * @returns {{status:'seated'|'waiting'|'rejected', seatId?:string, reason?:string, admitted:string[]}}
    */
   join(id, gender) {
-    if (this.users.has(id)) this.leave(id);
+    const before = this.users.has(id) ? this.leave(id) : [];
     const user = { id, gender, seatId: null, queuedAt: 0 };
     // 먼저 온 같은 성별 대기자가 있으면 새치기하지 않는다.
     if (this.queue[gender].length === 0 && this.admission(gender).ok) {
       this.users.set(id, user);
       this._seat(user, this.pickSeat(gender));
-      return { status: 'seated', seatId: user.seatId, admitted: this.drain() };
+      return { status: 'seated', seatId: user.seatId, admitted: [...before, ...this.drain()] };
     }
     if (this.queue.m.length + this.queue.f.length >= this.maxQueue) {
-      return { status: 'rejected', reason: 'queue_full', admitted: [] };
+      return { status: 'rejected', reason: 'queue_full', admitted: before };
     }
     user.queuedAt = ++this.seq;
     this.users.set(id, user);
     this.queue[gender].push(id);
-    return { status: 'waiting', admitted: [] };
+    return { status: 'waiting', admitted: before };
   }
 
   /** 나가기. 빈자리/성비 변화로 새로 입장하게 된 대기자 id 목록을 돌려준다. */

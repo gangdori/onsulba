@@ -8,6 +8,11 @@ import { buildRoof } from './world-roof.js';
 import { GEO, SEATS, SEAT_BY_ID, BAR_COUNT, barCenterX, AVATAR_COLORS, NAV, QUEUE_VISIBLE, queueSlot, walkRoute } from '/shared/layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+/** 그룹에서 떼어 내고 그 안의 도형을 GPU에서 지운다 (재질은 공유하므로 남긴다) */
+function disposeGroup(parent, obj) {
+  parent.remove(obj);
+  obj.traverse((o) => o.geometry?.dispose());
+}
 const FOV = 42;
 const WALK_SPEED = 2.3; // 손님 걸음 (m/s)
 const FACE_DOOR = -Math.PI / 2; // 줄 선 사람은 문(-x) 쪽을 본다
@@ -140,7 +145,7 @@ export class BarScene {
     for (const l of this.roof.lights) l.visible = !street;
     this.cab.group.visible = !street;
     this.cab.light.visible = !street;
-    this.labelLayer.style.display = stage === 'roof' ? '' : 'none';
+    this.labelLayer.style.display = stage === 'roof' && !this.labelsHold ? '' : 'none';
     this.perf = { n: 0, sum: 0, hold: 3 }; // 장면이 바뀐 직후의 끊김은 성능 측정에서 뺀다
   }
 
@@ -167,7 +172,7 @@ export class BarScene {
         if (o.material) o.material.needsUpdate = true;
       });
     }
-    this.resize(true);
+    this.resize(); // 버퍼 크기만 다시 맞춘다 (카메라는 그대로)
   }
 
   #scripted(on) {
@@ -233,6 +238,7 @@ export class BarScene {
     this.cabHold = true;
     this.#pose(SHOT.cabView, this.cab.group);
     this.riding = true;
+    this.labelsHold = true; // 엘리베이터 문이 열리기 전에는 이름표가 문 위로 비치지 않게
     onFloor(1);
     await this.#tween(0.8);
     const rise = this.#tween(6, (k) => {
@@ -248,6 +254,8 @@ export class BarScene {
     this.fast = 1;
     this.#setStage('roof');
     await this.#tween(0.9, (k) => this.cab.setOpen(ease(k)));
+    this.labelsHold = false;
+    this.labelLayer.style.display = '';
   }
 
   /** 건너뛰기(기본) 또는 다시 온 손님을 위한 빠른 탑승 */
@@ -276,6 +284,8 @@ export class BarScene {
     this.cabHold = false;
     this.cab.group.position.y = 0;
     this.cab.setOpen(0);
+    this.labelsHold = false;
+    this.labelLayer.style.display = '';
     this.attach = null;
     this.shot = null;
     this.camFov = FOV;
@@ -374,7 +384,7 @@ export class BarScene {
       st.wait = 0.55;
     } else if (st.phase === 'serve') {
       st.tray.visible = false;
-      if (st.cargo) st.tray.remove(st.cargo);
+      if (st.cargo) disposeGroup(st.tray, st.cargo);
       st.cargo = null;
       this.#placeDrink(st.job.userId, st.job.drink, st.job.orderedAt);
       st.job = null;
@@ -493,6 +503,18 @@ export class BarScene {
           av.drinkGroup.position.set(s.drinkX, TOP_Y, s.drinkZ);
           av.drinkGroup.rotation.y = Math.atan2(s.face[0], s.face[1]);
           for (const o of this.orders) if (o.userId === id) o.seatId = w.seatId;
+          // 이미 이 손님에게 가고 있던 직원도 새 자리로
+          for (const st of this.staff) {
+            const target = st.job?.userId === id ? st.job : st.attend?.userId === id ? st.attend : null;
+            if (!target) continue;
+            target.seatId = w.seatId;
+            if (st.phase === 'toSeat' || st.phase === 'attendGo') st.path = staffRoute(st.group.position, { x: s.laneX, z: s.laneZ });
+            else if (st.phase === 'attending') {
+              st.phase = 'attendGo';
+              st.path = staffRoute(st.group.position, { x: s.laneX, z: s.laneZ });
+              st.bubbleEl.hidden = true;
+            }
+          }
         }
         if (this.live) this.#walk(av);
         else this.#place(av);
@@ -516,6 +538,16 @@ export class BarScene {
       this.avatars.delete(id);
       this.orders = this.orders.filter((o) => o.userId !== id);
       this.dismissStaff(id);
+      for (const st of this.staff) {
+        if (st.job?.userId !== id) continue;
+        st.path = [];
+        st.tray.visible = false;
+        if (st.cargo) disposeGroup(st.tray, st.cargo);
+        st.cargo = null;
+        st.job = null;
+        st.phase = 'idle';
+        st.wait = 0.3;
+      }
       av.tag.remove();
       this.roof.group.remove(av.drinkGroup);
       av.selfRing.visible = false;
@@ -611,7 +643,7 @@ export class BarScene {
   #placeDrink(userId, kind, orderedAt) {
     const av = this.avatars.get(userId);
     if (!av || av.orderedAt !== orderedAt) return;
-    av.drinkGroup.clear();
+    for (const old of [...av.drinkGroup.children]) disposeGroup(av.drinkGroup, old);
     av.drinkGroup.add(buildDrink(kind));
     av.drinkPop = 0;
   }
@@ -700,12 +732,14 @@ export class BarScene {
   /** 내 자리로. 걸어가는 동안은 카메라가 나를 따라가고, 앉으면 그 바를 비춘다 */
   focusSeat(seatId, instant = false) {
     this.follow = !instant;
+    this.followSeat = seatId;
     if (instant) this.setView({ bar: SEAT_BY_ID.get(seatId).bar }, true);
   }
 
   #followMe() {
     const me = this.avatars.get(this.myId);
     if (!me || !me.seatId) return;
+    if (me.atSeat && me.atSeat !== this.followSeat) return; // 아직 옛 자리에 앉아 있는 프레임
     if (me.atSeat) {
       this.follow = false;
       this.setView({ bar: SEAT_BY_ID.get(me.atSeat).bar });
@@ -916,10 +950,11 @@ export class BarScene {
     }
     this.#updateCamera(dt, elapsed, t);
 
+    // 골목을 보는 동안에도 루프탑은 계속 돌아간다 (올라갔을 때 밀린 일이 한꺼번에 일어나지 않게)
+    for (const st of this.staff) this.#updateStaff(st, real);
+    this.#updateDoors(real);
+    this.#updateAvatars(real, t);
     if (this.stage !== 'street') {
-      for (const st of this.staff) this.#updateStaff(st, real);
-      this.#updateDoors(real);
-      this.#updateAvatars(real, t);
       // 직원 말풍선 위치
       const sv = new THREE.Vector3();
       for (const st of this.staff) {

@@ -21,7 +21,9 @@ export class Voice extends EventTarget {
     });
     net.on('welcome', (m) => {
       // 다시 연결됐는데 서버가 이 통화를 모르면(자리 만료·서버 재시작) 정리
-      if (this.state === 'active' && m.callPeer !== this.peerId) this.#finish('disconnected');
+      if ((this.state === 'active' || this.state === 'connecting') && m.callPeer !== this.peerId) this.#finish('disconnected');
+      // 반대로 서버만 통화 중이라고 알고 있으면(새로고침 등) 서버 쪽을 끊어 상대를 풀어 준다
+      if (m.callPeer && this.state === 'idle') net.send({ type: 'call', action: 'end' });
     });
   }
 

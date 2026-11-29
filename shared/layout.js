@@ -44,6 +44,8 @@ export const NAV = {
   doorOut: { x: 12.5, z: 5.6 }, // 문 바깥쪽(로비)
   elevator: { x: 18.6, z: 5.6 }, // 엘리베이터 문 앞
   foyer: { x0: 11.5, x1: 19.4, z0: 2.6, z1: 8.6 },
+  rope: { x0: 12.5, x1: 18.2, z: 6.38 }, // 대기 줄을 가르는 로프 (줄 서는 쪽은 z > rope.z)
+  ropeEnd: { x: 18.85, z: 6.4 }, // 로프 끝을 돌아가는 지점
 };
 
 /**
@@ -118,6 +120,14 @@ export function queueSlot(i) {
 }
 
 const BAY_XS = [...new Set(SEATS.map((s) => s.bayX).filter((x) => x != null))];
+/** a→b 직선이 로프를 가로지르는지 */
+function crossesRope(a, b) {
+  const { x0, x1, z } = NAV.rope;
+  if ((a.z - z) * (b.z - z) >= 0) return false; // 같은 쪽
+  const t = (z - a.z) / (b.z - a.z);
+  const x = a.x + (b.x - a.x) * t;
+  return x > x0 - 0.3 && x < x1 + 0.3;
+}
 const seatApproach = (s) =>
   s.bayX == null ? [{ x: s.x, z: NAV.aisleZ }] : [{ x: s.bayX, z: NAV.aisleZ }, { x: s.bayX, z: s.z }];
 
@@ -135,6 +145,9 @@ export function walkRoute(from, fromSeatId, target) {
 
   // 1) 지금 위치에서 열린 바닥(큰 통로)까지
   if (inFoyer) {
+    // 로프 안쪽(줄)과 바깥쪽을 오갈 때는 로프 끝을 돌아간다
+    const dest = toSeat ? NAV.doorOut : target.point;
+    if (crossesRope(from, dest)) pts.push(NAV.ropeEnd);
     if (toSeat) pts.push(NAV.doorOut, NAV.doorIn);
   } else if (fromSeat) {
     if (fromSeat.bayX != null) {
@@ -160,7 +173,11 @@ export function walkRoute(from, fromSeatId, target) {
   if (toSeat) {
     pts.push(...seatApproach(toSeat), { x: toSeat.x, z: toSeat.z });
   } else {
-    if (!inFoyer) pts.push(NAV.doorIn, NAV.doorOut);
+    if (!inFoyer) {
+      if (from.x <= NAV.doorIn.x) pts.push(NAV.doorIn); // 문턱에 서 있으면 뒷걸음질하지 않는다
+      pts.push(NAV.doorOut);
+      if (crossesRope(NAV.doorOut, target.point)) pts.push(NAV.ropeEnd);
+    }
     pts.push(target.point);
   }
   return pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) > 0.05);
