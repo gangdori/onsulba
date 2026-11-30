@@ -25,7 +25,9 @@ CREATE TABLE IF NOT EXISTS instances (
  */
 export function createStore({ url = process.env.DATABASE_URL, pool = null, log = console.error } = {}) {
   if (!pool && !url) return memoryStore();
-  const db = pool || new pg.Pool({ connectionString: url, max: 4, idleTimeoutMillis: 30000, ssl: url && !/localhost|127\.0\.0\.1/.test(url) ? { rejectUnauthorized: true } : undefined });
+  const db = pool || new pg.Pool({ connectionString: url, max: 4, idleTimeoutMillis: 30000, connectionTimeoutMillis: 8000, ssl: url && !/localhost|127\.0\.0\.1/.test(url) ? { rejectUnauthorized: true } : undefined });
+  // 서버가 잠들었다 깨어나면(Vercel) 놀던 연결이 끊긴 채 돌아온다. 이 오류를 받아 주지 않으면 프로세스가 죽는다.
+  db.on?.('error', (err) => log('wallet store: idle connection', err?.code || err));
   const ready = db.query(SCHEMA).catch((err) => log('wallet store: schema', err));
   const timers = new Map(); // device -> 모아서 쓰기 타이머
   const pendingWrites = new Set();
