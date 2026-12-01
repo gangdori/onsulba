@@ -5,8 +5,6 @@ import { GEO } from '/shared/layout.js';
 
 export { THREE };
 export const TOP_Y = GEO.counterHeight + 0.07; // 카운터 상판 윗면
-const SKIN = ['#f3cfae', '#e9bb92', '#dba77c', '#f7dcc4'];
-const HAIR = ['#231c19', '#3a2a21', '#5b3c28', '#1b1c24', '#7b5b3c', '#44302a'];
 
 export const hash = (s) => {
   let h = 2166136261;
@@ -122,93 +120,6 @@ export function mergeStatic(root) {
     root.add(m);
   }
   return root;
-}
-
-// ---------- 사람(손님/직원) ----------
-const HIP_Y = 0.78;
-const ARM = { sit: { x: -1.18, z: -0.12 }, stand: { x: -0.06, z: 0.07 } };
-
-/** 앉은 자세와 선 자세를 모두 가진 사람. setPose 로 바꾸고 walkCycle 로 걷는 동작을 준다. */
-export function buildPerson({ color, seed, staff = false }) {
-  const group = new THREE.Group();
-  const body = new THREE.Group(); // 숨쉬기/끄덕임/걸을 때 들썩임
-  group.add(body);
-  const shirt = staff ? M.staffShirt : colorMat(color);
-  const skin = colorMat(SKIN[seed % SKIN.length], { roughness: 0.6 });
-  const hair = colorMat(HAIR[(seed >>> 3) % HAIR.length], { roughness: 0.9 });
-
-  const torso = mesh(G.torso, shirt, 0, HIP_Y + 0.32, 0);
-  const head = new THREE.Group();
-  head.position.set(0, HIP_Y + 0.8, 0);
-  head.add(mesh(G.head, skin));
-  const style = (seed >>> 6) % 3;
-  const hairMesh = mesh(style === 1 ? G.hairBob : G.hairCap, hair);
-  hairMesh.rotation.x = -0.32;
-  head.add(hairMesh);
-  if (style === 2) head.add(mesh(G.bun, hair, 0, 0.19, -0.06));
-  head.add(mesh(G.eye, M.eye, -0.062, 0.01, 0.162, false), mesh(G.eye, M.eye, 0.062, 0.01, 0.162, false));
-  mergeStatic(head);
-
-  const arms = [-1, 1].map((side) => {
-    const pivot = new THREE.Group(); // 어깨
-    pivot.position.set(side * 0.225, HIP_Y + 0.5, 0.02);
-    pivot.add(mesh(G.arm, shirt, 0, -0.16, 0, false));
-    pivot.userData.side = side;
-    return pivot;
-  });
-  body.add(torso, head, ...arms);
-
-  const sitLegs = new THREE.Group();
-  for (const side of [-1, 1]) {
-    const thigh = mesh(G.thigh, M.pants, side * 0.09, GEO.seatHeight + 0.08, 0.15);
-    thigh.rotation.x = Math.PI / 2;
-    sitLegs.add(thigh, mesh(G.shin, M.pants, side * 0.09, GEO.seatHeight - 0.14, 0.31));
-  }
-  mergeStatic(sitLegs);
-  const legs = [-1, 1].map((side) => {
-    const hip = new THREE.Group();
-    hip.position.set(side * 0.09, HIP_Y + 0.02, 0);
-    hip.add(mesh(G.leg, M.pants, 0, -0.4, 0, false));
-    return hip;
-  });
-  const standLegs = new THREE.Group();
-  standLegs.add(...legs);
-  group.add(sitLegs, standLegs);
-
-  if (staff) {
-    body.add(mesh(new THREE.BoxGeometry(0.36, 0.5, 0.03), M.apron, 0, HIP_Y + 0.16, 0.185));
-    body.add(mesh(new THREE.BoxGeometry(0.1, 0.045, 0.03), colorMat('#b8323a'), 0, HIP_Y + 0.6, 0.175));
-  }
-  group.userData.dynamic = true;
-  const person = { group, body, head, torso, arms, legs, sitLegs, standLegs, pose: null, lift: 0 };
-  setPose(person, 'stand');
-  return person;
-}
-
-export function setPose(p, pose) {
-  if (p.pose === pose) return;
-  p.pose = pose;
-  const sit = pose === 'sit';
-  p.sitLegs.visible = sit;
-  p.standLegs.visible = !sit;
-  p.torso.rotation.x = sit ? 0.1 : 0;
-  p.head.position.z = sit ? 0.035 : 0;
-  p.lift = sit ? -0.02 : 0;
-  for (const arm of p.arms) {
-    arm.rotation.x = ARM[pose].x;
-    arm.rotation.z = arm.userData.side * ARM[pose].z;
-  }
-  for (const leg of p.legs) leg.rotation.x = 0;
-}
-
-/** 선 자세에서 팔다리를 흔든다. amount 0 이면 가만히 선 자세. */
-export function walkCycle(p, phase, amount) {
-  const s = Math.sin(phase) * amount;
-  p.legs[0].rotation.x = s * 0.6;
-  p.legs[1].rotation.x = -s * 0.6;
-  p.arms[0].rotation.x = ARM.stand.x - s * 0.45;
-  p.arms[1].rotation.x = ARM.stand.x + s * 0.45;
-  p.body.position.y = p.lift + Math.abs(Math.cos(phase)) * 0.035 * amount;
 }
 
 // ---------- 칵테일 ----------

@@ -1,5 +1,5 @@
 // 스타베리 온술바 클라이언트: 입장 → (성비 대기) → 착석 → 옆자리와 채팅/통화
-import { SEATS, SEAT_BY_ID, neighborSeats, DRINKS, MENU_SECTIONS, WALLET, AVATAR_COLORS } from '/shared/layout.js';
+import { SEATS, SEAT_BY_ID, neighborSeats, DRINKS, MENU_SECTIONS, WALLET, AVATAR_COLORS, CHARACTER_NAMES } from '/shared/layout.js';
 import { BarScene } from './scene.js';
 import { Net } from './net.js';
 import { Voice } from './voice.js';
@@ -183,7 +183,6 @@ function buildEntry() {
     const b = el('button', 'swatch');
     b.type = 'button';
     b.setAttribute('role', 'radio');
-    b.setAttribute('aria-label', `색 ${i + 1}`);
     b.style.setProperty('--c', c);
     b.onclick = () => {
       state.profile.color = i;
@@ -229,10 +228,16 @@ function buildEntry() {
 
 function syncEntry() {
   crowd?.setGender(state.profile.gender);
-  [...$('swatches').children].forEach((b, i) => b.setAttribute('aria-checked', String(i === state.profile.color)));
+  const g = state.profile.gender || 'm';
+  [...$('swatches').children].forEach((b, i) => {
+    b.setAttribute('aria-checked', String(i === state.profile.color));
+    b.style.backgroundImage = `url(/img/chars/${g}-${i}.png)`;
+    b.setAttribute('aria-label', CHARACTER_NAMES[g][i]);
+    b.title = CHARACTER_NAMES[g][i];
+  });
   for (const b of $('genderSeg').children) b.setAttribute('aria-checked', String(b.dataset.gender === state.profile.gender));
-  $('sumDot').style.background = AVATAR_COLORS[state.profile.color];
-  $('sumText').textContent = $('nick').value.trim() || '닉네임';
+  $('sumDot').style.backgroundImage = `url(/img/chars/${g}-${state.profile.color}.png)`;
+  $('sumText').textContent = `${$('nick').value.trim() || '닉네임'} · ${CHARACTER_NAMES[g][state.profile.color]}`;
   // 산 시간이 남아 있으면 그대로 입장, 없으면 올라가서 3분 안에 첫 잔을 주문해야 한다
   const w = state.wallet;
   const { left, paid } = stayInfo();
@@ -244,6 +249,8 @@ function syncEntry() {
   // 주문 전에 나왔다가 다시 온 경우: 남은 주문 마감이 그대로 이어진다
   const deadlineLeft = !paid && w.orderBy > Date.now() + w.skew ? Math.ceil(-sinceKick / 1000) : 0;
   const tooLate = deadlineLeft > 0 && deadlineLeft < 25; // 올라가는 동안 마감이 끝난다
+  const adm = crowd?.admitFor?.(state.profile.gender);
+  const willQueue = adm && !adm.ok; // 올라가면 바로 앉지 못하고 줄을 선다
   $('walletLine').textContent = !known
     ? `자리에 앉으면 3분 안에 첫 잔을 주문해요. 값은 하루에 한 번 ${WALLET.daily}개씩 채워지는 ${WALLET.unit}으로 내요.`
     : paid && left > 5
@@ -261,7 +268,9 @@ function syncEntry() {
         ? `주문 없이 나가셨어요 · ${blockedMin}분 뒤에 다시 올라갈 수 있어요`
         : tooLate
           ? '주문 마감이 거의 끝났어요 · 잠시 뒤 다시 올라올 수 있어요'
-          : '문 두드리고 올라가기';
+          : willQueue
+            ? `올라가서 줄 서기${adm.ahead ? ` · 앞에 ${adm.ahead}명` : ''}`
+            : '문 두드리고 올라가기';
 }
 
 /** "3분 안에" 대신 실제 남은 마감 시간으로 */
@@ -762,7 +771,7 @@ function renderProfile() {
   const u = state.byId.get(profileTarget?.userId);
   if (!u) return closeProfile();
   const seat = SEAT_BY_ID.get(u.seatId);
-  $('pfDot').style.background = AVATAR_COLORS[u.color];
+  $('pfDot').style.backgroundImage = `url(/img/chars/${u.gender}-${u.color % AVATAR_COLORS.length}.png)`;
   $('pfName').textContent = u.id === state.myId ? `${u.name} (나)` : u.name;
   const meta = [GENDER[u.gender], drinkOf(u.drink)?.label || '주문 전', `${seat.bar + 1}번 바`];
   if (u.busy) meta.push('통화 중');

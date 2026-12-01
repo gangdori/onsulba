@@ -1,0 +1,5 @@
+public/models/characters/*.glb
+  "Mini Characters 1.0" by Kenney (https://kenney.nl/assets/mini-characters)
+  License: CC0 1.0 Universal (public domain) — https://creativecommons.org/publicdomain/zero/1.0/
+  Files are the meshopt-optimized copies distributed in the npm package @netforge/asset-library-files
+  (NOTICE in that package records the source and license per pack).

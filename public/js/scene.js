@@ -1,11 +1,12 @@
 // 3D 연출 총괄: 골목 → 엘리베이터 → 루프탑 로비 → 바. 카메라, 손님(걷기/앉기), 직원, 이름표를 움직인다.
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { THREE, hash, ease, clamp01, G, M, TOP_Y, mesh, buildPerson, buildDrink, setPose, walkCycle } from './kit.js';
+import { THREE, hash, ease, clamp01, G, M, TOP_Y, mesh, buildDrink } from './kit.js';
+import { loadCharacters, charactersReady, createPerson, setPose, walkCycle, SCALE as CHAR_SCALE, SIT_Y, TAG_Y } from './chars.js';
 import { buildCity, GROUND_Y, BUILDING } from './world-city.js';
 import { buildElevator } from './world-elevator.js';
 import { buildRoof } from './world-roof.js';
-import { GEO, SEATS, SEAT_BY_ID, BAR_COUNT, barCenterX, AVATAR_COLORS, NAV, QUEUE_VISIBLE, queueSlot, walkRoute } from '/shared/layout.js';
+import { GEO, SEATS, SEAT_BY_ID, BAR_COUNT, barCenterX, NAV, QUEUE_VISIBLE, queueSlot, walkRoute } from '/shared/layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 /** 그룹에서 떼어 내고 그 안의 도형을 GPU에서 지운다 (재질은 공유하므로 남긴다) */
@@ -104,7 +105,24 @@ export class BarScene {
     this.roof = buildRoof(scene, this.lowPower);
     this.cab = buildElevator(scene);
     this.#buildSun();
-    this.staff = [this.#makeStaff(0), this.#makeStaff(1)];
+    this.staff = [];
+    this.host = null;
+    // 캐릭터 모델이 준비되면 직원·호스트를 세우고, 그 사이 받은 손님 상태를 반영한다
+    this.ready = loadCharacters()
+      .then(() => {
+        this.staff = [this.#makeStaff(0), this.#makeStaff(1)];
+        this.host = createPerson({ gender: 'm', variant: 4, staff: true });
+        const spot = this.roof.hostSpot;
+        this.host.group.position.set(spot.x, 0, spot.z);
+        this.host.group.rotation.y = spot.rotY;
+        this.roof.group.add(this.host.group);
+        if (this.pendingUsers) {
+          const args = this.pendingUsers;
+          this.pendingUsers = null;
+          this.setUsers(...args);
+        }
+      })
+      .catch((err) => console.error('characters', err));
 
     this.look = V(0, 0, 0); // 연출 중 카메라가 보는 점
     this.view = 'overview';
@@ -303,14 +321,14 @@ export class BarScene {
 
   // ===== 직원 =====
   #makeStaff(index) {
-    const person = buildPerson({ seed: hash(`staff${index}`), staff: true });
-    person.group.scale.setScalar(1.06);
+    const person = createPerson(index === 0 ? { gender: 'm', variant: 3, staff: true } : { gender: 'f', variant: 4, staff: true });
     const homeBar = index === 0 ? 0 : BAR_COUNT - 1;
     person.group.position.set(barCenterX(homeBar), 0, GEO.corridorZ);
     this.roof.group.add(person.group);
     const tray = new THREE.Group();
     tray.add(mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.012, 16), M.metal, 0, 0, 0, false));
-    tray.position.set(0.3, 1.18, 0.22);
+    tray.position.set(0.17, 0.5, 0.17); // 모델 좌표 (그룹이 확대되어 있다)
+    tray.scale.setScalar(1 / CHAR_SCALE);
     tray.visible = false;
     person.body.add(tray);
     // 직원 머리 위 말풍선 ("주문하시겠어요?")
@@ -360,6 +378,7 @@ export class BarScene {
   }
 
   #updateStaff(st, dt) {
+    st.update(dt);
     if (!this.#stepAlong(st, dt, 3.0)) {
       st.wait -= dt;
       if (st.wait <= 0) this.#staffNext(st);
@@ -472,6 +491,10 @@ export class BarScene {
    */
   setUsers(users, queue, myId, now) {
     this.myId = myId;
+    if (!charactersReady()) {
+      this.pendingUsers = [users, queue, myId, now];
+      return;
+    }
     const want = new Map();
     this.seatUser.clear();
     for (const u of users) {
@@ -556,6 +579,7 @@ export class BarScene {
       av.path = walkRoute({ x: av.group.position.x, z: av.group.position.z }, av.atSeat, { point: NAV.elevator });
       av.atSeat = null;
       av.group.position.y = 0;
+      av.selfRing.visible = false;
       this.ghosts.push(av);
     }
     this.live = true;
@@ -563,13 +587,13 @@ export class BarScene {
   }
 
   #makeAvatar(u) {
-    const person = buildPerson({ color: AVATAR_COLORS[u.color] || AVATAR_COLORS[0], seed: hash(u.id) });
+    const person = createPerson({ gender: u.gender, variant: u.color });
     const drinkGroup = new THREE.Group();
     drinkGroup.visible = false;
     const selfRing = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: '#ffb35c', transparent: true, opacity: 0.95, toneMapped: false, side: THREE.DoubleSide, depthWrite: false }));
     selfRing.rotation.x = -Math.PI / 2;
-    selfRing.position.y = 0.025;
-    selfRing.scale.setScalar(1.25);
+    selfRing.position.y = 0.025 / CHAR_SCALE;
+    selfRing.scale.setScalar(1.25 / CHAR_SCALE);
     person.group.add(selfRing);
     // 새로 온 손님은 엘리베이터에서 내린다
     person.group.position.set(NAV.elevator.x, 0, NAV.elevator.z);
@@ -633,7 +657,7 @@ export class BarScene {
     const s = SEAT_BY_ID.get(av.seatId);
     setPose(av, 'sit');
     av.atSeat = av.seatId;
-    av.group.position.set(s.x, 0, s.z);
+    av.group.position.set(s.x, SIT_Y, s.z);
     av.heading = av.group.rotation.y = Math.atan2(s.face[0], s.face[1]);
     av.drinkGroup.visible = true;
     av.settle = 0;
@@ -871,6 +895,7 @@ export class BarScene {
   #updateAvatars(dt, t) {
     for (let i = this.ghosts.length - 1; i >= 0; i--) {
       const g = this.ghosts[i];
+      g.update(dt);
       if (this.#stepAlong(g, dt, WALK_SPEED)) continue;
       this.roof.group.remove(g.group);
       this.ghosts.splice(i, 1);
@@ -883,17 +908,19 @@ export class BarScene {
     this.labelLayer.classList.toggle('compact', far && w < 600);
     const lobbyCam = this.script || this.view === 'foyer';
     for (const av of this.avatars.values()) {
+      av.update(dt);
       if (av.atSeat) {
         // 자리에 앉아서: 숨쉬기, 말할 때 끄덕임
         av.settle = Math.min(1, av.settle + dt * 4);
-        av.group.position.y = (1 - ease(av.settle)) * 0.1;
+        av.group.position.y = SIT_Y + (1 - ease(av.settle)) * 0.1;
         av.talk = Math.max(0, av.talk - dt);
         const lively = av.talk > 0 || av.speaking ? 1 : 0;
-        av.body.position.y = av.lift + Math.sin(t * 1.6 + av.seed) * 0.008 + lively * Math.abs(Math.sin(t * 9)) * 0.018;
-        av.head.rotation.y = Math.sin(t * 0.5 + av.seed) * 0.22;
-        av.head.rotation.x = Math.sin(t * 0.8 + av.seed * 2) * 0.05 + lively * Math.sin(t * 9) * 0.07;
+        av.body.position.y = (Math.sin(t * 1.6 + av.seed) * 0.004 + lively * Math.abs(Math.sin(t * 9)) * 0.012) / CHAR_SCALE;
+        av.headTurn = Math.sin(t * 0.5 + av.seed) * 0.22;
+        av.headNod = lively * Math.sin(t * 9) * 0.08;
       } else {
-        av.head.rotation.set(0, Math.sin(t * 0.4 + av.seed) * (av.path.length ? 0.05 : 0.3), 0);
+        av.headTurn = Math.sin(t * 0.4 + av.seed) * (av.path.length ? 0.05 : 0.3);
+        av.headNod = 0;
         const wasWalking = av.path.length > 0;
         const walking = this.#stepAlong(av, dt, WALK_SPEED);
         if (wasWalking && !walking) {
@@ -913,11 +940,11 @@ export class BarScene {
         const k = Math.sin((1 - av.cheers / 1.3) * Math.PI);
         const s = SEAT_BY_ID.get(av.atSeat);
         av.drinkGroup.position.set(s.drinkX - s.face[0] * k * 0.12, TOP_Y + k * 0.42, s.drinkZ - s.face[1] * k * 0.12);
-        av.arms[1].rotation.x = -1.18 - k * 0.9;
-      }
+        av.armRaise = k;
+      } else av.armRaise = 0;
 
       // 이름표 위치 (로비를 보는 동안에는 벽 너머 바 손님의 이름표를 숨긴다)
-      v.set(av.group.position.x, 1.98, av.group.position.z).project(this.camera);
+      v.set(av.group.position.x, TAG_Y, av.group.position.z).project(this.camera);
       const behindWall = lobbyCam && av.group.position.x < NAV.wallX;
       const visible = !behindWall && v.z < 1 && Math.abs(v.x) < 1.15 && Math.abs(v.y) < 1.2;
       av.tag.style.display = visible ? '' : 'none';
@@ -959,13 +986,14 @@ export class BarScene {
       const sv = new THREE.Vector3();
       for (const st of this.staff) {
         if (st.bubbleEl.hidden) continue;
-        sv.set(st.group.position.x, 1.85, st.group.position.z).project(this.camera);
+        sv.set(st.group.position.x, TAG_Y, st.group.position.z).project(this.camera);
         st.tag.style.transform = `translate(${((sv.x * 0.5 + 0.5) * this.size.w).toFixed(1)}px, ${((-sv.y * 0.5 + 0.5) * this.size.h).toFixed(1)}px)`;
         st.tag.style.zIndex = '200000';
       }
-      const host = this.roof.host;
-      host.head.rotation.y = Math.sin(t * 0.5) * 0.35;
-      host.body.position.y = Math.sin(t * 1.4) * 0.006;
+      if (this.host) {
+        this.host.update(real);
+        this.host.headTurn = Math.sin(t * 0.5) * 0.35;
+      }
       const pulse = 0.55 + Math.sin(t * 4) * 0.35;
       for (const m of this.roof.seatMarkers.values()) {
         if (!m.visible) continue;

@@ -87,9 +87,18 @@ public/js/scene.js           3D 연출 총괄: 카메라, 걷는 손님, 직원,
 public/js/world-city.js      밤하늘·스카이라인·빌딩 외벽·1층 골목
 public/js/world-elevator.js  전망 엘리베이터
 public/js/world-roof.js      루프탑 바와 대기 로비
-public/js/kit.js             사람(앉기/서기/걷기)·칵테일 모델, 공용 재질
+public/js/chars.js           캐릭터 모델 불러오기·애니메이션(앉기/서기/걷기)
+public/js/kit.js             칵테일 모델, 공용 재질·도형
 public/js/voice.js           음성 통화 (WebRTC)
 public/js/main.js            화면 흐름과 UI
 ```
 
-3D 공간은 외부 모델 파일 없이 전부 코드로 만든 도형입니다 (three.js 내장 기능만 사용).
+## 외부 에셋
+
+| 용도 | 출처 | 라이선스 |
+| --- | --- | --- |
+| 손님·직원·호스트 캐릭터 12종 (`public/models/characters/`) | [Kenney — Mini Characters](https://kenney.nl/assets/mini-characters), npm `@netforge/asset-library-files` 에 담긴 meshopt 최적화 사본 | CC0 1.0 |
+| 캐릭터 선택 썸네일 (`public/img/chars/`) | 위 모델을 `node scripts/thumbs.mjs` 로 렌더링 | CC0 1.0 |
+
+그 밖의 공간(건물·바·가구·칵테일·도시)은 코드로 만든 도형입니다 (three.js 내장 기능만 사용).
+모델을 바꾸려면 같은 뼈 이름(`head`, `arm-left/right`, `torso`)과 애니메이션 이름(`idle`, `walk`, `sit`)을 가진 glb 를 같은 경로에 두면 됩니다.

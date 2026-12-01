@@ -208,4 +208,6 @@ export const DRINK_BY_ID = new Map(DRINKS.map((d) => [d.id, d]));
 export const WALLET = { daily: 20, cap: 40, unit: '코인' };
 export const DRINK_IDS = DRINKS.map((d) => d.id);
 
-export const AVATAR_COLORS = ['#e8845c', '#e6b84f', '#7fb77e', '#58a6a6', '#6f8fd6', '#a77bd1', '#d66f9b', '#c9c2b4'];
+// 캐릭터 6종 (Kenney Mini Characters a~f). 고른 번호가 profile.color 로 저장된다.
+export const AVATAR_COLORS = ['#3fae70', '#e8845c', '#4f7dd9', '#2b2b33', '#f0e6d2', '#8a5bd1'];
+export const CHARACTER_NAMES = { m: ['초록 티셔츠', '수염', '유니폼', '검은 정장', '흰 코트', '민소매'], f: ['보라 재킷', '노란 티셔츠', '파란 후드', '회색 코트', '네이비 카디건', '검정 재킷'] };

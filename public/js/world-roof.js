@@ -1,5 +1,5 @@
 // 루프탑: 유리벽 너머로 도시가 보이는 바(지그재그 카운터) + 엘리베이터에서 내려 줄 서는 비밀 로비
-import { THREE, std, glow, canvasTexture, mesh, box, hash, G, M, TOP_Y, buildPerson, mergeStatic } from './kit.js';
+import { THREE, std, glow, canvasTexture, mesh, box, hash, G, M, TOP_Y, mergeStatic } from './kit.js';
 import { makeGlowTexture } from './world-city.js';
 import { GEO, SEATS, BAR_COUNT, barCenterX, NAV } from '/shared/layout.js';
 
@@ -376,17 +376,11 @@ function buildFoyer(g) {
     return hinge;
   });
 
-  // 호스트: 명단을 든 채 문 옆에 서 있다
-  const host = buildPerson({ seed: hash('host'), staff: true });
-  host.group.position.set(12.25, 0, 4.5);
-  host.group.rotation.y = Math.PI * 0.42;
-  host.group.scale.setScalar(1.06);
-  host.arms[1].add(box(std('#e9e2d2'), -0.11, 0.11, -0.42, -0.4, -0.02, 0.26));
-  host.arms[1].rotation.x = -1.0;
-  g.add(host.group);
+  // 호스트 자리: 문 옆 안내 데스크 (캐릭터는 모델이 준비되면 scene 이 세운다)
+  const hostSpot = { x: 12.25, z: 4.5, rotY: Math.PI * 0.42 };
   add(g, box(wains, 12.55, 13.05, 0, 1.05, 3.95, 4.35, true), box(M.brass, 12.5, 13.1, 1.05, 1.09, 3.9, 4.4), mesh(new THREE.SphereGeometry(0.07, 10, 8), glow('#ffcf8f'), 12.8, 1.2, 4.15, false));
 
-  return { leaves, host, lights: [sconceLight] };
+  return { leaves, hostSpot, lights: [sconceLight] };
 }
 
 export function buildRoof(scene, lowPower) {
@@ -405,7 +399,7 @@ export function buildRoof(scene, lowPower) {
     group: g,
     lights: [...lights, ...foyer.lights],
     ...seats,
-    host: foyer.host,
+    hostSpot: foyer.hostSpot,
     get doorOpen() {
       return doorOpen;
     },

@@ -81,6 +81,10 @@
       selected = g;
       render();
     },
+    /** 이 성별이 지금 바로 앉을 수 있는지 (모르면 null) */
+    admitFor: function (g) {
+      return last && last.admit && g ? last.admit[g] : null;
+    },
   };
 
   fetch('/api/status')

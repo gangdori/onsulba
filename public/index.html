@@ -15,6 +15,7 @@
     <link rel="modulepreload" href="/vendor/three/build/three.module.js" />
     <link rel="modulepreload" href="/vendor/three/build/three.core.js" />
     <link rel="modulepreload" href="/js/scene.js" />
+    <link rel="preload" href="/models/characters/male-a.glb" as="fetch" crossorigin />
     <script type="importmap">
       { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
     </script>
@@ -82,8 +83,8 @@
           </label>
 
           <div class="field">
-            <span>옷 색깔</span>
-            <div class="swatches" id="swatches" role="radiogroup" aria-label="옷 색깔"></div>
+            <span>캐릭터</span>
+            <div class="swatches chars" id="swatches" role="radiogroup" aria-label="캐릭터"></div>
           </div>
 
           </details>
