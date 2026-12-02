@@ -164,7 +164,7 @@ export function createApp(options = {}) {
     res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
     next();
   });
-  app.get('/healthz', (req, res) => res.json({ ok: true, ice: ice.kind, db: store.enabled, ...bar.counts() }));
+  app.get('/healthz', (req, res) => res.json({ ok: true, ice: ice.kind, db: store.enabled, envNames: Object.keys(process.env).filter((k) => /TURN|ICE/i.test(k)), ...bar.counts() }));
   // 첫 화면에서 3D 를 기다리지 않고 바로 보여 줄 혼잡도 (이름 등 개인 정보는 없음)
   app.get('/api/status', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
