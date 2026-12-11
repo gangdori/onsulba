@@ -1,4 +1,5 @@
 // 스타베리 온술바 서버: 정적 파일 + WebSocket(입장/좌석/채팅/통화 시그널링)
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -34,6 +35,11 @@ function defaultWalletSecret() {
   return crypto.randomBytes(32).toString('hex');
 }
 
+const DEFAULT_SITE_URL = 'https://onsulba.starberry.studio';
+// sitemap 의 마지막 수정일: 첫 화면 파일의 수정 시각
+const LASTMOD = (() => { try { return fs.statSync(path.join(ROOT, 'public/index.html')).mtime.toISOString().slice(0, 10); } catch { return new Date().toISOString().slice(0, 10); } })();
+const escapeAttr = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
 export function createApp(options = {}) {
   const {
     maxGap = Number(process.env.MAX_GENDER_GAP ?? 2),
@@ -52,6 +58,10 @@ export function createApp(options = {}) {
     stayScale = Number(process.env.STAY_SCALE ?? 1), // 체류 시간 배율 (시험용으로 줄일 때)
     orderGraceMs = Number(process.env.ORDER_GRACE_MS ?? 180000), // 앉은 뒤 첫 주문까지 주어지는 시간
     graceCooldownMs = Number(process.env.GRACE_COOLDOWN_MS ?? 300000), // 주문 없이 나간 뒤 다시 올 수 있을 때까지
+    siteUrl = process.env.SITE_URL ?? DEFAULT_SITE_URL, // 검색엔진·공유용 대표 주소
+    // 대표 주소로 301 돌려보낼 옛 주소들 (Vercel 은 프로젝트 기본 주소를 VERCEL_PROJECT_PRODUCTION_URL 로 알려 준다)
+    redirectHosts = (process.env.REDIRECT_HOSTS ?? process.env.VERCEL_PROJECT_PRODUCTION_URL ?? '').split(',').map((h) => h.trim()).filter(Boolean),
+    siteVerification = { naver: process.env.NAVER_SITE_VERIFICATION, google: process.env.GOOGLE_SITE_VERIFICATION },
   } = options;
 
   const bar = new Bar({ maxGap });
@@ -164,6 +174,39 @@ export function createApp(options = {}) {
     res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
     next();
   });
+  // ---------- 대표 주소·검색엔진 ----------
+  const site = new URL(siteUrl);
+  const siteOrigin = site.origin;
+  const legacyHosts = new Set(redirectHosts.filter((h) => h !== site.host));
+  if (legacyHosts.size) {
+    app.use((req, res, next) => {
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+      if (!legacyHosts.has(host) || req.method !== 'GET' || req.path === '/healthz' || req.path === '/ws' || req.path.startsWith('/api/')) return next();
+      res.redirect(301, siteOrigin + req.originalUrl);
+    });
+  }
+  // 첫 화면: 대표 주소를 끼워 넣고, 소유 확인 코드가 있으면 메타태그로 추가한다
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+  const verifyTags = [
+    siteVerification.naver && `<meta name="naver-site-verification" content="${escapeAttr(siteVerification.naver)}" />`,
+    siteVerification.google && `<meta name="google-site-verification" content="${escapeAttr(siteVerification.google)}" />`,
+  ].filter(Boolean);
+  const indexOut = indexHtml.split(DEFAULT_SITE_URL).join(siteOrigin).replace('</head>', verifyTags.map((t) => '    ' + t + '\n').join('') + '  </head>');
+  const sendIndex = (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    res.type('html').send(indexOut);
+  };
+  app.get('/', sendIndex);
+  app.get('/index.html', (req, res) => res.redirect(301, '/'));
+  app.get('/robots.txt', (req, res) => {
+    res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /healthz\nDisallow: /ws\n\nSitemap: ${siteOrigin}/sitemap.xml\n`);
+  });
+  app.get('/sitemap.xml', (req, res) => {
+    res.type('application/xml').send(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${siteOrigin}/</loc><lastmod>${LASTMOD}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n</urlset>\n`,
+    );
+  });
+
   app.get('/healthz', (req, res) => res.json({ ok: true, ice: ice.kind, db: store.enabled, ...bar.counts() }));
   // 첫 화면에서 3D 를 기다리지 않고 바로 보여 줄 혼잡도 (이름 등 개인 정보는 없음)
   app.get('/api/status', (req, res) => {

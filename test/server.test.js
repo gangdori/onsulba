@@ -624,3 +624,51 @@ test('DB 가 있으면 서버 인스턴스끼리 서로를 알아보고 전체 �
     await b.close();
   }
 });
+
+// ---------- 검색엔진·대표 주소 ----------
+test('robots.txt 와 sitemap.xml 은 대표 주소를 가리키고, 첫 화면에는 소유 확인 메타태그가 끼워진다', async () => {
+  const s = await boot({ siteUrl: 'https://bar.example', redirectHosts: [], siteVerification: { naver: 'nv-123', google: 'g-"456' } });
+  const base = `http://127.0.0.1:${s.server.address().port}`;
+  const robots = await fetch(`${base}/robots.txt`);
+  assert.equal(robots.headers.get('content-type').split(';')[0], 'text/plain');
+  const robotsText = await robots.text();
+  assert.match(robotsText, /Disallow: \/api\//);
+  assert.match(robotsText, /Sitemap: https:\/\/bar\.example\/sitemap\.xml/);
+  const sitemap = await (await fetch(`${base}/sitemap.xml`)).text();
+  assert.match(sitemap, /<loc>https:\/\/bar\.example\/<\/loc>/);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<link rel="canonical" href="https:\/\/bar\.example\/" \/>/);
+  assert.match(html, /<meta property="og:image" content="https:\/\/bar\.example\/img\/og\.png" \/>/);
+  assert.match(html, /<meta name="naver-site-verification" content="nv-123" \/>/);
+  assert.match(html, /<meta name="google-site-verification" content="g-&quot;456" \/>/); // 값은 이스케이프된다
+  assert.doesNotMatch(html, /onsulba\.starberry\.studio/);
+  await s.close();
+});
+
+test('옛 주소로 들어온 페이지 요청은 대표 주소로 301 이동하고, 상태·API 는 그대로 응답한다', async () => {
+  const s = await boot({ siteUrl: 'https://bar.example', redirectHosts: ['old.example', 'bar.example'] });
+  const base = `http://127.0.0.1:${s.server.address().port}`;
+  const r = await fetch(`${base}/?x=1`, { headers: { 'x-forwarded-host': 'old.example' }, redirect: 'manual' });
+  assert.equal(r.status, 301);
+  assert.equal(r.headers.get('location'), 'https://bar.example/?x=1');
+  const ok = await fetch(`${base}/`, { headers: { 'x-forwarded-host': 'bar.example' }, redirect: 'manual' });
+  assert.equal(ok.status, 200);
+  const health = await fetch(`${base}/healthz`, { headers: { 'x-forwarded-host': 'old.example' }, redirect: 'manual' });
+  assert.equal(health.status, 200);
+  const status = await fetch(`${base}/api/status`, { headers: { 'x-forwarded-host': 'old.example' }, redirect: 'manual' });
+  assert.equal(status.status, 200);
+  await s.close();
+});
+
+test('소유 확인 코드가 없으면 메타태그 없이, 기본 대표 주소로 첫 화면이 나간다', async () => {
+  const s = await boot({ redirectHosts: [] });
+  const base = `http://127.0.0.1:${s.server.address().port}`;
+  const html = await (await fetch(`${base}/`)).text();
+  assert.doesNotMatch(html, /site-verification/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/onsulba\.starberry\.studio\/" \/>/);
+  const fav = await fetch(`${base}/favicon.ico`);
+  assert.equal(fav.status, 200);
+  const manifest = await (await fetch(`${base}/manifest.webmanifest`)).json();
+  assert.equal(manifest.name, '스타베리 온술바');
+  await s.close();
+});

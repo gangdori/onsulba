@@ -74,6 +74,19 @@ npm test           # 좌석 배정·대기열·서버 프로토콜 테스트
 | `ICE_SERVERS` | 공개 STUN | WebRTC ICE 서버 JSON. 예: `[{"urls":"turn:turn.example.com","username":"u","credential":"p"}]` |
 | `CF_TURN_KEY_ID`, `CF_TURN_KEY_TOKEN` | 없음 | Cloudflare TURN 키. 있으면 접속마다 6시간짜리 TURN 자격을 발급 |
 | `DATABASE_URL` | 없음 | Postgres 연결 문자열. 있으면 지갑과 인스턴스 현황을 DB 에 보관 |
+| `SITE_URL` | `https://onsulba.starberry.studio` | 검색엔진·공유 카드에 쓰는 대표 주소 (canonical, og:url, sitemap) |
+| `REDIRECT_HOSTS` | Vercel 기본 주소 | 대표 주소로 301 돌려보낼 옛 호스트(쉼표 구분). Vercel 은 `VERCEL_PROJECT_PRODUCTION_URL` 을 자동으로 씀 |
+| `NAVER_SITE_VERIFICATION`, `GOOGLE_SITE_VERIFICATION` | 없음 | 네이버 서치어드바이저·구글 서치콘솔 소유 확인 코드. 있으면 첫 화면 메타태그로 삽입 |
+
+### 검색엔진·공유(SEO)
+
+- 첫 화면에 제목·설명, canonical, Open Graph/트위터 카드, JSON-LD(WebSite·WebApplication), 아이콘·manifest 가 들어 있고
+  `/robots.txt`, `/sitemap.xml` 은 서버가 `SITE_URL` 기준으로 만들어 줍니다. `/api/`, `/healthz`, `/ws` 는 색인에서 제외합니다.
+- 공유 카드 이미지(`public/img/og.png`, 1200×630)와 아이콘(`favicon.ico`, `img/icon-*.png`, `apple-touch-icon.png`)은
+  `node scripts/og.mjs` 로 다시 만듭니다 (`og` 또는 `icons` 인자로 하나만). 바 장면이 바뀌면 다시 생성하세요.
+- 네이버 서치어드바이저(https://searchadvisor.naver.com)와 구글 서치콘솔(https://search.google.com/search-console)에
+  대표 주소를 등록하고, 발급받은 메타태그 값을 위 환경 변수에 넣은 뒤 재배포하면 소유 확인이 끝납니다. 이후 사이트맵 주소로
+  `https://onsulba.starberry.studio/sitemap.xml` 을 제출하세요.
 
 ## 구조
 
@@ -91,6 +104,7 @@ public/js/chars.js           캐릭터 모델 불러오기·애니메이션(앉�
 public/js/kit.js             칵테일 모델, 공용 재질·도형
 public/js/voice.js           음성 통화 (WebRTC)
 public/js/main.js            화면 흐름과 UI
+scripts/og.mjs               공유 카드 이미지·아이콘 생성 (scripts/og.html 을 렌더링)
 ```
 
 ## 외부 에셋

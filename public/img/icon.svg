@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1a1d2e"/>
+      <stop offset="1" stop-color="#0a0b12"/>
+    </linearGradient>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2="400">
+      <stop offset="0" stop-color="#ffe3a3"/>
+      <stop offset="1" stop-color="#e0a84a"/>
+    </linearGradient>
+    <linearGradient id="liq" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff7ab8"/>
+      <stop offset="1" stop-color="#ff3d8a"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="150" r="190" fill="#ff5fa2" opacity="0.07"/>
+  <!-- 글라스 안 음료 -->
+  <path d="M152 148 L360 148 L256 262 Z" fill="url(#liq)" opacity="0.95"/>
+  <!-- 글라스 윤곽 -->
+  <path d="M126 120 L386 120 L256 262 Z" fill="none" stroke="url(#gold)" stroke-width="18" stroke-linejoin="round"/>
+  <line x1="256" y1="262" x2="256" y2="380" stroke="url(#gold)" stroke-width="18" stroke-linecap="round"/>
+  <line x1="176" y1="392" x2="336" y2="392" stroke="url(#gold)" stroke-width="18" stroke-linecap="round"/>
+  <!-- 베리 -->
+  <circle cx="300" cy="104" r="26" fill="#ff3d8a"/>
+  <circle cx="290" cy="94" r="7" fill="#ffd1e6" opacity="0.9"/>
+  <path d="M300 78 Q312 60 330 62" fill="none" stroke="#7ad48a" stroke-width="9" stroke-linecap="round"/>
+  <!-- 별빛 -->
+  <circle cx="110" cy="80" r="5" fill="#fff" opacity="0.8"/>
+  <circle cx="420" cy="70" r="3.5" fill="#fff" opacity="0.7"/>
+  <circle cx="440" cy="190" r="4" fill="#fff" opacity="0.5"/>
+  <circle cx="80" cy="220" r="3" fill="#fff" opacity="0.5"/>
+</svg>

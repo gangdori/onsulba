@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/vendor/pretendard/pretendardvariable-dynamic-subset.css" />
+<link rel="stylesheet" href="/css/style.css" />
+<script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }</script>
+<style>
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: #0c0e15; }
+  #app { position: fixed; inset: 0; display: block; }
+  #stage { position: absolute; inset: 0; }
+  #labels { position: absolute; inset: 0; pointer-events: none; }
+  #shade { position: absolute; inset: 0; pointer-events: none;
+    background:
+      linear-gradient(90deg, rgba(8,9,16,0.92) 0%, rgba(8,9,16,0.75) 34%, rgba(8,9,16,0.05) 62%, rgba(8,9,16,0) 100%),
+      linear-gradient(0deg, rgba(8,9,16,0.85) 0%, rgba(8,9,16,0) 38%); }
+  #copy { position: absolute; left: 72px; top: 0; bottom: 0; width: 560px; display: flex; flex-direction: column; justify-content: center; gap: 18px;
+    font-family: 'Pretendard Variable', Pretendard, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; color: #f4f1ea; }
+  .eyebrow { font-size: 22px; letter-spacing: 0.02em; color: #ffb3d1; font-weight: 600; margin: 0; }
+  h1 { margin: 0; font-size: 60px; line-height: 1.12; font-weight: 800; letter-spacing: -0.02em; text-wrap: balance; }
+  h1 em { font-style: normal; color: #ffd98a; }
+  .lead { margin: 0; font-size: 24px; line-height: 1.45; color: rgba(244,241,234,0.86); font-weight: 500; }
+  .chips { display: flex; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+  .chips span { font-size: 18px; font-weight: 600; padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.08); }
+  #brand { position: absolute; right: 56px; bottom: 44px; display: flex; align-items: center; gap: 14px; font-family: 'Pretendard Variable', Pretendard, sans-serif; color: #f4f1ea; }
+  #brand img { width: 56px; height: 56px; border-radius: 14px; }
+  #brand b { display: block; font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
+  #brand small { display: block; font-size: 15px; color: rgba(244,241,234,0.7); letter-spacing: 0.12em; }
+</style>
+</head>
+<body data-phase="street">
+<div id="app">
+  <div id="stage"><div id="labels"></div></div>
+  <div id="shade"></div>
+  <div id="copy">
+    <p class="eyebrow">간판 없는 17층 · 로그인 없이</p>
+    <h1>아는 사람만 올라가는<br /><em>온라인 루프탑 바</em></h1>
+    <p class="lead">옆자리 손님과 채팅·통화로 한잔.<br />성비를 맞춰 자리를 안내해 드려요.</p>
+    <div class="chips"><span>🍸 칵테일 메뉴</span><span>📞 음성 통화</span><span>🛗 엘리베이터 17F</span></div>
+  </div>
+  <div id="brand"><img src="/img/icon.svg" alt="" /><div><b>스타베리 온술바</b><small>ONSULBA.STARBERRY.STUDIO</small></div></div>
+</div>
+<script type="module">
+import { BarScene } from '/js/scene.js';
+import { SEATS } from '/shared/layout.js';
+const scene = new BarScene(document.getElementById('stage'), document.getElementById('labels'));
+// 렌더가 느린 환경에서도 그림자·해상도를 낮추지 않게 성능 측정을 계속 초기화한다
+setInterval(() => { if (scene.perf) scene.perf.n = 0; }, 0);
+await scene.ready;
+scene.showRoof('overview');
+const names = ['하늬', '도윤', '서아', '준', '민재', '유나', '태오', '수빈', '지안', '현', '라희', '우진', '예린', '시우'];
+const drinks = ['negroni', 'gintonic', 'martini', 'mojito', null, 'oldfashioned', 'margarita', 'espresso', null, 'highball', 'shirley', 'negroni', null, 'martini'];
+const pick = [0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 13, 15, 17, 20];
+const now = Date.now();
+const users = pick.map((si, i) => ({ id: 'u' + i, name: names[i], gender: SEATS[si].gender, color: i % 6, seatId: SEATS[si].id, drink: drinks[i], orderedAt: drinks[i] ? now - 60000 : null, busy: i === 3 || i === 4, away: false }));
+scene.setUsers(users, [{ id: 'q0', name: '소율', gender: 'f', color: 2 }, { id: 'q1', name: '이안', gender: 'm', color: 4 }], null, now);
+// 모두 자리에 앉고 음료가 놓일 때까지 렌더링을 돌린다
+const t0 = performance.now();
+await new Promise((r) => { const tick = () => (performance.now() - t0 > 2500 ? r() : requestAnimationFrame(tick)); tick(); });
+window.__ready = true;
+</script>
+</body>
+</html>
