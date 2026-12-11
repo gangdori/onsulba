@@ -60,7 +60,9 @@ export function createApp(options = {}) {
     graceCooldownMs = Number(process.env.GRACE_COOLDOWN_MS ?? 300000), // 주문 없이 나간 뒤 다시 올 수 있을 때까지
     siteUrl = process.env.SITE_URL ?? DEFAULT_SITE_URL, // 검색엔진·공유용 대표 주소
     // 대표 주소로 301 돌려보낼 옛 주소들 (Vercel 은 프로젝트 기본 주소를 VERCEL_PROJECT_PRODUCTION_URL 로 알려 준다)
-    redirectHosts = (process.env.REDIRECT_HOSTS ?? process.env.VERCEL_PROJECT_PRODUCTION_URL ?? '').split(',').map((h) => h.trim()).filter(Boolean),
+    redirectHosts = (process.env.REDIRECT_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean),
+    // Vercel 운영 배포에서는 *.vercel.app 으로 들어온 요청을 모두 대표 주소로 보낸다 (미리보기 배포는 해당 없음)
+    redirectVercelHosts = process.env.VERCEL_ENV === 'production',
     siteVerification = { naver: process.env.NAVER_SITE_VERIFICATION, google: process.env.GOOGLE_SITE_VERIFICATION },
   } = options;
 
@@ -178,10 +180,11 @@ export function createApp(options = {}) {
   const site = new URL(siteUrl);
   const siteOrigin = site.origin;
   const legacyHosts = new Set(redirectHosts.filter((h) => h !== site.host));
-  if (legacyHosts.size) {
+  const isLegacyHost = (host) => host !== site.host && (legacyHosts.has(host) || (redirectVercelHosts && host.endsWith('.vercel.app')));
+  if (legacyHosts.size || redirectVercelHosts) {
     app.use((req, res, next) => {
-      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-      if (!legacyHosts.has(host) || req.method !== 'GET' || req.path === '/healthz' || req.path === '/ws' || req.path.startsWith('/api/')) return next();
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+      if (!isLegacyHost(host) || req.method !== 'GET' || req.path === '/healthz' || req.path === '/ws' || req.path.startsWith('/api/')) return next();
       res.redirect(301, siteOrigin + req.originalUrl);
     });
   }

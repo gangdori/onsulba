@@ -627,7 +627,7 @@ test('DB 가 있으면 서버 인스턴스끼리 서로를 알아보고 전체 �
 
 // ---------- 검색엔진·대표 주소 ----------
 test('robots.txt 와 sitemap.xml 은 대표 주소를 가리키고, 첫 화면에는 소유 확인 메타태그가 끼워진다', async () => {
-  const s = await boot({ siteUrl: 'https://bar.example', redirectHosts: [], siteVerification: { naver: 'nv-123', google: 'g-"456' } });
+  const s = await boot({ siteUrl: 'https://bar.example', redirectHosts: [], redirectVercelHosts: false, siteVerification: { naver: 'nv-123', google: 'g-"456' } });
   const base = `http://127.0.0.1:${s.server.address().port}`;
   const robots = await fetch(`${base}/robots.txt`);
   assert.equal(robots.headers.get('content-type').split(';')[0], 'text/plain');
@@ -646,11 +646,13 @@ test('robots.txt 와 sitemap.xml 은 대표 주소를 가리키고, 첫 화면�
 });
 
 test('옛 주소로 들어온 페이지 요청은 대표 주소로 301 이동하고, 상태·API 는 그대로 응답한다', async () => {
-  const s = await boot({ siteUrl: 'https://bar.example', redirectHosts: ['old.example', 'bar.example'] });
+  const s = await boot({ siteUrl: 'https://bar.example', redirectHosts: ['old.example', 'bar.example'], redirectVercelHosts: true });
   const base = `http://127.0.0.1:${s.server.address().port}`;
   const r = await fetch(`${base}/?x=1`, { headers: { 'x-forwarded-host': 'old.example' }, redirect: 'manual' });
   assert.equal(r.status, 301);
   assert.equal(r.headers.get('location'), 'https://bar.example/?x=1');
+  const v = await fetch(`${base}/`, { headers: { 'x-forwarded-host': 'bar-abc123-team.vercel.app' }, redirect: 'manual' });
+  assert.equal(v.status, 301, 'Vercel 기본 주소도 대표 주소로');
   const ok = await fetch(`${base}/`, { headers: { 'x-forwarded-host': 'bar.example' }, redirect: 'manual' });
   assert.equal(ok.status, 200);
   const health = await fetch(`${base}/healthz`, { headers: { 'x-forwarded-host': 'old.example' }, redirect: 'manual' });
@@ -661,7 +663,7 @@ test('옛 주소로 들어온 페이지 요청은 대표 주소로 301 이동하
 });
 
 test('소유 확인 코드가 없으면 메타태그 없이, 기본 대표 주소로 첫 화면이 나간다', async () => {
-  const s = await boot({ redirectHosts: [] });
+  const s = await boot({ redirectHosts: [], redirectVercelHosts: false });
   const base = `http://127.0.0.1:${s.server.address().port}`;
   const html = await (await fetch(`${base}/`)).text();
   assert.doesNotMatch(html, /site-verification/);

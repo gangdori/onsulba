@@ -75,7 +75,7 @@ npm test           # 좌석 배정·대기열·서버 프로토콜 테스트
 | `CF_TURN_KEY_ID`, `CF_TURN_KEY_TOKEN` | 없음 | Cloudflare TURN 키. 있으면 접속마다 6시간짜리 TURN 자격을 발급 |
 | `DATABASE_URL` | 없음 | Postgres 연결 문자열. 있으면 지갑과 인스턴스 현황을 DB 에 보관 |
 | `SITE_URL` | `https://onsulba.starberry.studio` | 검색엔진·공유 카드에 쓰는 대표 주소 (canonical, og:url, sitemap) |
-| `REDIRECT_HOSTS` | Vercel 기본 주소 | 대표 주소로 301 돌려보낼 옛 호스트(쉼표 구분). Vercel 은 `VERCEL_PROJECT_PRODUCTION_URL` 을 자동으로 씀 |
+| `REDIRECT_HOSTS` | 없음 | 대표 주소로 301 돌려보낼 옛 호스트(쉼표 구분). Vercel 운영 배포에서는 `*.vercel.app` 주소가 자동으로 대표 주소로 이동 |
 | `NAVER_SITE_VERIFICATION`, `GOOGLE_SITE_VERIFICATION` | 없음 | 네이버 서치어드바이저·구글 서치콘솔 소유 확인 코드. 있으면 첫 화면 메타태그로 삽입 |
 
 ### 검색엔진·공유(SEO)
