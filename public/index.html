@@ -175,10 +175,11 @@
           <span class="stay-time"><span id="stayLabel">⏳ 남은 시간</span> <b id="timeLeft">00:00</b></span>
           <span class="stay-coin">🪙 <b id="coins">–</b>코인</span>
         </div>
+        <!-- 자리 배치 그대로: 왼쪽 손님 · 내가 앉은 바(모두) · 오른쪽 손님 -->
         <div class="tabs" role="tablist">
-          <button type="button" role="tab" data-tab="bar" aria-selected="true"><span class="tab-label">우리 바</span><i class="unread" hidden></i></button>
-          <button type="button" role="tab" data-tab="left" aria-selected="false"><span class="tab-label">왼쪽 자리</span><i class="unread" hidden></i></button>
-          <button type="button" role="tab" data-tab="right" aria-selected="false"><span class="tab-label">오른쪽 자리</span><i class="unread" hidden></i></button>
+          <button type="button" role="tab" data-tab="left" aria-selected="false"><small class="tab-cap">◀ 왼쪽 옆자리</small><span class="tab-label">빈자리</span><i class="unread" hidden></i></button>
+          <button type="button" role="tab" data-tab="bar" aria-selected="true"><small class="tab-cap">🍸 바 전체</small><span class="tab-label">우리 바</span><i class="unread" hidden></i></button>
+          <button type="button" role="tab" data-tab="right" aria-selected="false"><small class="tab-cap">오른쪽 옆자리 ▶</small><span class="tab-label">빈자리</span><i class="unread" hidden></i></button>
         </div>
         <div id="log" role="log" aria-live="polite"></div>
         <button type="button" id="soundBtn" class="pill warn" hidden>🔈 소리 켜기</button>

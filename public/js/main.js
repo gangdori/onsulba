@@ -541,7 +541,7 @@ function renderTabs() {
     const peer = tab === 'bar' ? null : state.neighbors[tab];
     const label = btn.querySelector('.tab-label');
     if (tab === 'bar') label.textContent = '우리 바';
-    else label.textContent = peer ? peer.name : `${SIDE[tab]} 빈자리`;
+    else label.textContent = peer ? peer.name : '빈자리'; // 방향은 캡션이 늘 보여 준다
     btn.dataset.gender = peer?.gender || '';
     btn.classList.toggle('empty', tab !== 'bar' && !peer);
     btn.classList.toggle('busy', !!peer?.busy);
