@@ -171,14 +171,6 @@
 
       <!-- 착석 후: 대화 도크 -->
       <section id="dock" hidden>
-        <div id="callbar" hidden>
-          <span class="call-dot"></span>
-          <span id="callText">통화 중</span>
-          <span id="callTime"></span>
-          <button type="button" id="soundBtn" class="pill warn" hidden>🔈 소리 켜기</button>
-          <button type="button" id="muteBtn" class="pill" hidden>음소거</button>
-          <button type="button" id="hangBtn" class="pill danger">끊기</button>
-        </div>
         <div id="stay" aria-live="off">
           <span class="stay-time"><span id="stayLabel">⏳ 남은 시간</span> <b id="timeLeft">00:00</b></span>
           <span class="stay-coin">🪙 <b id="coins">–</b>코인</span>
@@ -189,8 +181,14 @@
           <button type="button" role="tab" data-tab="right" aria-selected="false"><span class="tab-label">오른쪽 자리</span><i class="unread" hidden></i></button>
         </div>
         <div id="log" role="log" aria-live="polite"></div>
+        <button type="button" id="soundBtn" class="pill warn" hidden>🔈 소리 켜기</button>
         <form id="composer" autocomplete="off">
           <button type="button" id="callBtn" class="icon-btn call" aria-label="통화 걸기" hidden>📞</button>
+          <!-- 통화 중에는 통화 버튼 자리에 내 통화 상태가 보인다 -->
+          <div id="callPill" hidden>
+            <button type="button" id="callStatus" aria-live="polite"><i class="call-dot"></i><span id="callText"></span></button>
+            <button type="button" id="hangBtn">끊기</button>
+          </div>
           <input id="msg" maxlength="200" placeholder="우리 바 손님들에게 한마디" enterkeyhint="send" />
           <button type="submit" class="send" aria-label="보내기">↑</button>
         </form>

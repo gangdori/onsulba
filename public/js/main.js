@@ -858,10 +858,11 @@ $('acceptBtn').onclick = () => {
 };
 $('declineBtn').onclick = () => voice.decline();
 $('hangBtn').onclick = () => voice.hangup();
-$('muteBtn').onclick = () => {
+// 통화 중 왼쪽 상태 표시를 누르면 음소거를 켜고 끈다
+$('callStatus').onclick = () => {
+  if (voice.state !== 'active') return;
   const muted = voice.toggleMute();
-  $('muteBtn').textContent = muted ? '음소거 해제' : '음소거';
-  $('muteBtn').classList.toggle('on', muted);
+  toast(muted ? '음소거했어요. 다시 누르면 해제돼요' : '음소거를 해제했어요', 2500);
 };
 
 const END_REASON = {
@@ -877,15 +878,19 @@ const END_REASON = {
 
 voice.addEventListener('change', (e) => {
   const { state: vs, peerId, reason, message, lastPeer } = e.detail;
+  const wasActive = $('callPill').dataset.state === 'active';
   clearInterval(ringTimer);
   clearInterval(callClock);
   $('incoming').hidden = vs !== 'ringing';
-  $('callbar').hidden = vs === 'idle' || vs === 'ringing';
-  $('callbar').dataset.state = vs;
-  $('muteBtn').hidden = vs !== 'active';
+  // 통화 버튼 자리(입력창 왼쪽)에 내 통화 상태를 보여 준다
+  const pill = $('callPill');
+  pill.hidden = vs === 'idle' || vs === 'ringing';
+  pill.dataset.state = vs;
   if (vs === 'idle') $('soundBtn').hidden = true;
-  $('callTime').textContent = '';
   $('hangBtn').textContent = vs === 'calling' ? '취소' : '끊기';
+  $('hangBtn').setAttribute('aria-label', vs === 'calling' ? '통화 취소' : '통화 끊기');
+  $('callStatus').classList.toggle('muted', vs === 'active' && voice.muted);
+  $('callStatus').setAttribute('aria-pressed', String(vs === 'active' && voice.muted));
 
   if (vs === 'ringing') {
     if (state.blocked.has(peerId)) return voice.decline();
@@ -894,15 +899,18 @@ voice.addEventListener('change', (e) => {
     navigator.vibrate?.([200, 100, 200]);
     ringTimer = setInterval(() => sfx.ring(), 2600);
   } else if (vs === 'calling') {
-    $('callText').textContent = `${nameOf(peerId)} 님에게 거는 중…`;
+    $('callText').textContent = '거는 중…';
+    $('callStatus').title = `${nameOf(peerId)} 님에게 거는 중`;
   } else if (vs === 'connecting') {
-    $('callText').textContent = `${nameOf(peerId)} 님과 연결 중…`;
+    $('callText').textContent = '연결 중…';
+    $('callStatus').title = `${nameOf(peerId)} 님과 연결 중`;
   } else if (vs === 'active') {
-    $('callText').textContent = `${nameOf(peerId)} 님과 통화 중`;
-    $('muteBtn').textContent = voice.muted ? '음소거 해제' : '음소거';
+    if (!wasActive) toast(`${nameOf(peerId)} 님과 통화가 연결됐어요`);
+    $('callStatus').title = `${nameOf(peerId)} 님과 통화 중 · 누르면 음소거`;
     const tick = () => {
       const s = Math.floor((Date.now() - voice.startedAt) / 1000);
-      $('callTime').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      const time = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      $('callText').textContent = voice.muted ? `🔇 ${time}` : time;
     };
     tick();
     callClock = setInterval(tick, 1000);

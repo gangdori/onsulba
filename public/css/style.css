@@ -830,33 +830,57 @@ input:disabled {
   background: var(--panel-solid);
   border-top: 1px solid var(--line);
 }
-#callbar {
+/* 통화 상태: 입력창 왼쪽, 통화 버튼이 있던 자리에 뜬다 */
+#callPill {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 10px 0 0;
-  padding: 8px 8px 8px 12px;
-  border-radius: 14px;
-  background: rgba(126, 212, 146, 0.12);
-  border: 1px solid rgba(126, 212, 146, 0.35);
-  font-size: 13px;
-  font-weight: 600;
+  gap: 3px;
+  height: 44px;
+  max-width: 55%;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(126, 212, 146, 0.14);
+  border: 1px solid rgba(126, 212, 146, 0.45);
 }
-#callbar[data-state='calling'],
-#callbar[data-state='connecting'] {
-  background: rgba(243, 168, 92, 0.12);
-  border-color: rgba(243, 168, 92, 0.4);
+#callPill[data-state='calling'],
+#callPill[data-state='connecting'] {
+  background: rgba(243, 168, 92, 0.14);
+  border-color: rgba(243, 168, 92, 0.45);
+}
+#callStatus {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px 0 9px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#callPill[data-state='active'] #callStatus:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+#callStatus.muted {
+  color: var(--muted);
 }
 .call-dot {
-  width: 9px;
-  height: 9px;
+  flex: none;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--ok);
   animation: blink 1.2s infinite;
 }
-#callbar[data-state='calling'] .call-dot,
-#callbar[data-state='connecting'] .call-dot {
+#callPill[data-state='calling'] .call-dot,
+#callPill[data-state='connecting'] .call-dot {
   background: var(--amber);
+}
+#callStatus.muted .call-dot {
+  background: var(--muted);
+  animation: none;
 }
 @keyframes blink {
   50% {
@@ -869,10 +893,20 @@ input:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#callTime {
-  margin-right: auto;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+#hangBtn {
+  flex: none;
+  height: 100%;
+  padding: 0 11px;
+  border-radius: 9px;
+  background: var(--danger);
+  color: #2a0808;
+  font-size: 12px;
+  font-weight: 700;
+}
+/* 소리가 막혔을 때만(자동 재생 차단) 입력창 위에 뜬다 */
+#soundBtn {
+  align-self: flex-start;
+  margin-bottom: 8px;
 }
 .pill {
   flex: none;
@@ -883,20 +917,11 @@ input:disabled {
   font-size: 12px;
   font-weight: 700;
 }
-.pill.on {
-  background: var(--text);
-  color: #111;
-}
 .pill.warn {
   background: var(--amber);
   border-color: transparent;
   color: var(--amber-ink);
   animation: blink 1.2s infinite;
-}
-.pill.danger {
-  background: var(--danger);
-  border-color: transparent;
-  color: #2a0808;
 }
 
 /* 남은 시간 · 코인 */
@@ -1213,9 +1238,15 @@ input:disabled {
   display: flex;
   gap: 7px;
 }
+/* 통화 걸기: 보내기 버튼처럼 또렷한 단색 (누르면 그때 마이크 권한을 묻는다) */
 #composer .icon-btn.call {
-  background: rgba(126, 212, 146, 0.16);
-  border-color: rgba(126, 212, 146, 0.45);
+  background: var(--ok);
+  border-color: transparent;
+  color: #0b2a14;
+  font-size: 19px;
+}
+#composer .icon-btn.call:hover {
+  background: #93e0a5;
 }
 .send {
   flex: none;
