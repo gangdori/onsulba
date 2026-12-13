@@ -50,23 +50,32 @@ function buildDeck(g) {
   }
 }
 
-/** 유리벽(뒤·왼쪽), 앞쪽 유리 난간, 로비와 맞닿은 오른쪽 벽, 퍼걸러와 줄조명 */
+/** 유리벽(뒤·왼쪽), 앞쪽 유리 난간, 로비와 맞닿은 오른쪽 벽, 퍼걸러와 줄조명.
+ *  머리 위 구조물(퍼걸러 보·유리벽 윗틀·줄조명)은 canopy 그룹에 따로 모아, 카메라가 내려다볼 때 투명해진다 */
 function buildShell(g) {
-  const frame = std('#16171c', { roughness: 0.45, metalness: 0.7 });
+  // 유리벽 틀: 유리 빛깔에 묻히는 옅은 색, 간격은 넓게 (철골이 답답해 보이지 않게)
+  const frame = std('#3a4150', { roughness: 0.4, metalness: 0.65 });
   const zB = GEO.wallZ;
   const zF = GEO.roomFrontZ;
+  const canopy = new THREE.Group();
+  canopy.userData.dynamic = true; // 바닥 구조물과 합치지 않고 따로 관리
+  const cFrame = frame.clone();
+  const cBeam = std('#2a1c15', { roughness: 0.8 });
+  const cBulb = glow('#ffd9a3');
+  for (const m of [cFrame, cBeam, cBulb]) m.transparent = true;
 
   // 뒤 유리벽 (백바 위로 도시가 보인다)
   add(g, box(M.pane, -W, W, 0, WALL_H, zB - 0.02, zB));
-  for (let x = -W; x <= W + 0.01; x += 2.3) add(g, box(frame, x - 0.04, x + 0.04, 0, WALL_H, zB - 0.06, zB + 0.02));
-  add(g, box(frame, -W, W, WALL_H - 0.08, WALL_H, zB - 0.06, zB + 0.02));
+  for (let x = -W; x <= W + 0.01; x += 4.6) add(g, box(frame, x - 0.03, x + 0.03, 0, WALL_H, zB - 0.05, zB + 0.02));
+  add(canopy, box(cFrame, -W, W, WALL_H - 0.06, WALL_H, zB - 0.05, zB + 0.02));
   // 왼쪽 유리벽
   add(g, box(M.pane, -W - 0.02, -W, 0, WALL_H, zB, zF));
-  for (let z = zB; z <= zF + 0.01; z += 2.125) add(g, box(frame, -W - 0.06, -W + 0.02, 0, WALL_H, z - 0.04, z + 0.04));
-  add(g, box(frame, -W - 0.06, -W + 0.02, WALL_H - 0.08, WALL_H, zB, zF), box(frame, -W - 0.06, -W + 0.02, 1.05, 1.1, zB, zF));
+  for (let z = zB; z <= zF + 0.01; z += 4.25) add(g, box(frame, -W - 0.05, -W + 0.02, 0, WALL_H, z - 0.03, z + 0.03));
+  add(canopy, box(cFrame, -W - 0.05, -W + 0.02, WALL_H - 0.06, WALL_H, zB, zF));
+  add(g, box(frame, -W - 0.05, -W + 0.02, 1.05, 1.1, zB, zF));
   // 앞쪽: 허리 높이 유리 난간
   add(g, box(M.pane, -W, W, 0.08, 1.1, zF - 0.02, zF), box(M.brass, -W, W, 1.1, 1.15, zF - 0.05, zF + 0.03), box(frame, -W, W, 0, 0.08, zF - 0.05, zF + 0.03));
-  for (let x = -W; x <= W + 0.01; x += 2.3) add(g, box(frame, x - 0.03, x + 0.03, 0, 1.1, zF - 0.04, zF + 0.02));
+  for (let x = -W; x <= W + 0.01; x += 4.6) add(g, box(frame, x - 0.025, x + 0.025, 0, 1.1, zF - 0.04, zF + 0.02));
 
   // 오른쪽: 로비와 사이의 벽 (문 자리만 뚫려 있다)
   const plaster = std('#1c2a26', { roughness: 0.9 });
@@ -79,15 +88,15 @@ function buildShell(g) {
   add(g, box(plaster, W, W + 0.16, 2.45, 3.3, d0, d1), box(M.brass, W - 0.02, W + 0.18, 2.4, 2.46, d0 - 0.06, d1 + 0.06));
   add(g, box(wains, W - 0.03, W + 0.19, 0, 2.46, d0 - 0.1, d0), box(wains, W - 0.03, W + 0.19, 0, 2.46, d1, d1 + 0.1));
 
-  // 퍼걸러: 기둥과 보 (펜던트 조명과 줄조명이 여기에 매달린다)
+  // 퍼걸러: 기둥 4개는 바닥에 그대로, 보는 둘만(바 위·라운지 위) 두고 머리 위 그룹에
   const beam = std('#2a1c15', { roughness: 0.8 });
   for (const x of [-W + 0.1, W - 0.1]) for (const z of [zB + 0.3, zF - 0.2]) add(g, box(beam, x - 0.08, x + 0.08, 0, WALL_H + 0.12, z - 0.08, z + 0.08, true));
-  for (const z of [-3.5, -1.3, 3.2, 6.6]) add(g, box(beam, -W, W, WALL_H, WALL_H + 0.12, z - 0.05, z + 0.05));
-  for (const x of [-W + 0.1, W - 0.1]) add(g, box(beam, x - 0.06, x + 0.06, WALL_H + 0.12, WALL_H + 0.22, zB, zF));
+  for (const z of [-1.3, 6.6]) add(canopy, box(cBeam, -W, W, WALL_H, WALL_H + 0.1, z - 0.05, z + 0.05));
+  for (const x of [-W + 0.1, W - 0.1]) add(canopy, box(cBeam, x - 0.06, x + 0.06, WALL_H + 0.1, WALL_H + 0.2, zB, zF));
 
-  // 줄조명: 보 사이에 늘어진 전구들
+  // 줄조명: 라운지 위 보와 앞쪽 기둥 사이에 늘어진 전구들
   const bulbs = [];
-  for (const [za, zb] of [[3.2, 6.6], [6.6, zF - 0.2]]) {
+  for (const [za, zb] of [[6.6, zF - 0.2]]) {
     for (let x = -W + 1; x <= W - 1; x += 2.75) {
       for (let k = 0; k <= 6; k++) {
         const t = k / 6;
@@ -95,14 +104,17 @@ function buildShell(g) {
       }
     }
   }
-  const festoon = new THREE.InstancedMesh(new THREE.SphereGeometry(0.036, 8, 6), glow('#ffd9a3'), bulbs.length);
+  const festoon = new THREE.InstancedMesh(new THREE.SphereGeometry(0.036, 8, 6), cBulb, bulbs.length);
   const dummy = new THREE.Object3D();
   bulbs.forEach((p, i) => {
     dummy.position.set(...p);
     dummy.updateMatrix();
     festoon.setMatrixAt(i, dummy.matrix);
   });
-  g.add(festoon);
+  canopy.add(festoon);
+  mergeStatic(canopy);
+  g.add(canopy);
+  return { canopy, canopyMats: [cFrame, cBeam, cBulb] };
 
   // 화분과 라운지 소품 (걸어 다니는 길 바깥에만 둔다)
   const leaf = std('#3f7a54', { roughness: 0.9, flatShading: true });
@@ -386,7 +398,7 @@ function buildFoyer(g) {
 export function buildRoof(scene, lowPower) {
   const g = new THREE.Group();
   buildDeck(g);
-  buildShell(g);
+  const shell = buildShell(g);
   buildCounters(g);
   buildBackbar(g);
   const seats = buildSeats(g);
@@ -395,6 +407,7 @@ export function buildRoof(scene, lowPower) {
   mergeStatic(g);
   scene.add(g);
   let doorOpen = 0;
+  let canopyK = 1;
   return {
     group: g,
     lights: [...lights, ...foyer.lights],
@@ -407,6 +420,17 @@ export function buildRoof(scene, lowPower) {
     setDoor(k) {
       doorOpen = k;
       for (const leaf of foyer.leaves) leaf.rotation.y = leaf.userData.side * k * 1.35;
+    },
+    /** 컷어웨이: 카메라가 내려다볼수록(극각이 작을수록) 머리 위 구조물을 투명하게. polar 는 카메라 방향의 극각(라디안) */
+    setCutaway(polar) {
+      const k = THREE.MathUtils.smoothstep(polar, 0.5, 0.8); // 0.5 아래: 완전 투명, 0.8 위: 그대로
+      if (Math.abs(k - canopyK) < 0.004) return;
+      canopyK = k;
+      shell.canopy.visible = k > 0.02;
+      for (const m of shell.canopyMats) {
+        m.opacity = k;
+        m.depthWrite = k > 0.98;
+      }
     },
     topY: TOP_Y,
   };

@@ -53,6 +53,7 @@ export class BarScene {
     this.container = container;
     this.labelLayer = labelLayer;
     this.avatars = new Map(); // userId -> 손님
+    this.tmpDir = new THREE.Vector3();
     this.focusUser = null; // 도크에서 고른 1:1 상대
     this.ghosts = []; // 나가는 중인 손님
     this.seatUser = new Map(); // seatId -> userId
@@ -986,6 +987,8 @@ export class BarScene {
       }
     }
     this.#updateCamera(dt, elapsed, t);
+    // 내려다보는 각도에서는 머리 위 퍼걸러·틀이 바를 가리지 않게 투명해진다
+    this.roof.setCutaway(Math.acos(THREE.MathUtils.clamp(-this.camera.getWorldDirection(this.tmpDir).y, -1, 1)));
 
     // 골목을 보는 동안에도 루프탑은 계속 돌아간다 (올라갔을 때 밀린 일이 한꺼번에 일어나지 않게)
     for (const st of this.staff) this.#updateStaff(st, real);
