@@ -98,7 +98,7 @@ function setPhase(phase) {
   $('dock').hidden = phase !== 'seated';
   $('leaveBtn').hidden = phase !== 'seated';
   $('viewBtn').hidden = phase !== 'seated';
-  $('recenterBtn').hidden = true;
+  $('recenterBtn').hidden = phase !== 'seated'; // 언제든 손으로 돌려볼 수 있으니 자리에 앉아 있는 동안은 늘 보인다
   scene.setPanel(phase === 'street' || phase === 'waiting' || phase === 'seated');
   if (phase !== 'seated') {
     state.mySeat = null;
@@ -110,7 +110,6 @@ function setPhase(phase) {
 
 function setView(view) {
   state.view = view;
-  $('recenterBtn').hidden = true;
   const seat = SEAT_BY_ID.get(state.mySeat);
   scene.setView(view === 'bar' && seat ? { bar: seat.bar } : 'overview');
   $('viewBtn').textContent = view === 'bar' ? '전체 보기' : '내 자리';
@@ -309,7 +308,7 @@ function tickStay() {
     toast(text, 5000);
     sfx.pop();
   };
-  if (!paid && left <= 60) say(2, '1분 안에 주문하지 않으면 자리에서 일어나야 해요. 직원을 불러 주세요 🙋');
+  if (!paid && left <= 60) say(2, '1분 안에 주문하지 않으면 자리에서 일어나야 해요. 주문하기를 눌러 주세요 🍸');
   else if (paid && left <= 60) say(2, '1분 남았어요. 시간이 끝나면 자리에서 일어나야 해요');
   else if (paid && left <= 180) say(1, '3분 남았어요. 한 잔 더 주문하면 시간이 늘어나요 🍸');
 }
@@ -689,7 +688,7 @@ function closeMenu(ordered = false) {
 }
 
 function syncCallBtn() {
-  $('orderBtn').textContent = state.calling ? '직원이 오는 중…' : '🙋 직원 부르기';
+  $('orderBtn').textContent = state.calling ? '직원이 오는 중…' : '🍸 주문하기';
   $('orderBtn').disabled = state.calling;
 }
 
@@ -733,10 +732,7 @@ $('moveBtn').onclick = () => {
 };
 
 $('viewBtn').onclick = () => setView(state.view === 'bar' ? 'overview' : 'bar');
-// 화면을 돌려 본 뒤에는 "내 시점" 버튼으로 보던 자리로 돌아온다
-scene.onUserMoved = () => {
-  if (state.phase === 'seated') $('recenterBtn').hidden = false;
-};
+// 화면을 손으로 돌려 본 뒤 "내 시점" 버튼으로 보던 자리(내 자리 / 전체 보기)로 돌아온다
 $('recenterBtn').onclick = () => setView(state.view);
 $('leaveBtn').onclick = () => {
   voice.hangup();

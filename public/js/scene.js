@@ -101,14 +101,9 @@ export class BarScene {
     controls.maxPolarAngle = 1.32;
     controls.minAzimuthAngle = -1.15;
     controls.maxAzimuthAngle = 1.15;
-    const grab = new THREE.Vector3();
     controls.addEventListener('start', () => {
       this.goal = null;
       this.follow = false; // 손님이 직접 시점을 잡으면 따라가기를 멈춘다
-      grab.copy(camera.position);
-    });
-    controls.addEventListener('end', () => {
-      if (camera.position.distanceTo(grab) > 0.05) this.onUserMoved?.(); // 실제로 돌렸을 때만 (탭은 제외)
     });
 
     this.city = buildCity(scene);
