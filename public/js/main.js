@@ -3,6 +3,7 @@ import { SEATS, SEAT_BY_ID, neighborSeats, DRINKS, MENU_SECTIONS, WALLET, AVATAR
 import { BarScene } from './scene.js';
 import { Net } from './net.js';
 import { Voice } from './voice.js';
+import { MENU_ART } from './menu-art.js';
 import { sfx, unlockAudio } from './sfx.js';
 
 const $ = (id) => document.getElementById(id);
@@ -646,11 +647,15 @@ function renderMenu() {
       row.type = 'button';
       row.disabled = !ordering || balance < d.price;
       row.dataset.drink = d.id;
+      const art = el('div', 'menu-art');
+      art.innerHTML = MENU_ART[d.id] || '';
+      const text = el('div', 'menu-text');
       const line = el('div', 'menu-line');
       line.append(el('b', '', d.label), el('i', 'dots'), el('span', 'price', `${d.price}`));
       const sub = el('div', 'menu-desc');
       sub.append(el('em', '', d.en), el('span', '', d.note), el('span', 'time', `+${d.minutes}분`));
-      row.append(line, sub);
+      text.append(line, sub);
+      row.append(art, text);
       row.onclick = () => {
         state.pendingOrder = d;
         net.send({ type: 'order', drink: d.id });
