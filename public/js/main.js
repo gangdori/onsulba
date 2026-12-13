@@ -554,6 +554,7 @@ function renderTabs() {
   input.placeholder =
     state.tab === 'bar' ? '우리 바 손님들에게 한마디' : peer ? `${peer.name} 님에게만 보여요` : `${SIDE[state.tab]} 자리가 비어 있어요`;
   $('callBtn').hidden = !peer || voice.state !== 'idle';
+  scene.setFocusUser(peer?.id || null); // 고른 탭의 손님을 3D 에서도 강조
   renderLog();
 }
 
@@ -820,6 +821,9 @@ function renderProfile() {
 
 scene.onPickUser = (userId) => {
   if (state.phase !== 'seated' || !userId) return closeProfile();
+  // 옆자리 손님을 누르면 그 손님의 대화 탭이 바로 열린다
+  const side = state.neighbors.left?.id === userId ? 'left' : state.neighbors.right?.id === userId ? 'right' : null;
+  if (side && state.tab !== side) selectTab(side);
   profileTarget = { userId };
   $('profile').hidden = false;
   renderProfile();

@@ -142,6 +142,19 @@ button:disabled {
 .tag.me.busy .badge {
   color: var(--amber-ink);
 }
+/* 도크에서 고른 1:1 상대: 탭 선택 색(성별 색)과 같은 테두리로 강조 */
+.tag.focus .plate {
+  background: rgba(121, 174, 252, 0.22);
+  border-color: var(--male);
+  color: #e4efff;
+  box-shadow: 0 0 0 1px rgba(121, 174, 252, 0.35), 0 0 16px rgba(121, 174, 252, 0.45);
+}
+.tag.focus[data-gender='f'] .plate {
+  background: rgba(255, 148, 180, 0.22);
+  border-color: var(--female);
+  color: #ffe6ee;
+  box-shadow: 0 0 0 1px rgba(255, 148, 180, 0.35), 0 0 16px rgba(255, 148, 180, 0.45);
+}
 .tag.speaking .plate {
   box-shadow: 0 0 0 2px var(--ok), 0 0 14px rgba(126, 212, 146, 0.7);
 }

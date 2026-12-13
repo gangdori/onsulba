@@ -53,6 +53,7 @@ export class BarScene {
     this.container = container;
     this.labelLayer = labelLayer;
     this.avatars = new Map(); // userId -> 손님
+    this.focusUser = null; // 도크에서 고른 1:1 상대
     this.ghosts = []; // 나가는 중인 손님
     this.seatUser = new Map(); // seatId -> userId
     this.orders = []; // 직원이 배달할 주문
@@ -513,6 +514,7 @@ export class BarScene {
       av.tag.classList.toggle('me', id === myId);
       av.tag.classList.toggle('busy', !!u.busy);
       av.tag.classList.toggle('away', !!u.away);
+      av.tag.classList.toggle('focus', id === this.focusUser);
       av.tag.dataset.gender = u.gender;
       av.selfRing.visible = id === myId;
 
@@ -694,6 +696,14 @@ export class BarScene {
     if (!av || av.speaking === on) return;
     av.speaking = on;
     av.tag.classList.toggle('speaking', on);
+  }
+
+  /** 도크에서 고른 1:1 상대(또는 null): 3D 이름표를 강조해 어느 손님과 대화 중인지 보여 준다 */
+  setFocusUser(userId) {
+    if (this.focusUser === userId) return;
+    this.avatars.get(this.focusUser)?.tag.classList.remove('focus');
+    this.focusUser = userId;
+    this.avatars.get(userId)?.tag.classList.add('focus');
   }
 
   /** 자리 옮기기 모드: 앉을 수 있는 빈자리를 표시 */
