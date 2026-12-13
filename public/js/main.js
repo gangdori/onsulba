@@ -98,6 +98,7 @@ function setPhase(phase) {
   $('dock').hidden = phase !== 'seated';
   $('leaveBtn').hidden = phase !== 'seated';
   $('viewBtn').hidden = phase !== 'seated';
+  $('recenterBtn').hidden = true;
   scene.setPanel(phase === 'street' || phase === 'waiting' || phase === 'seated');
   if (phase !== 'seated') {
     state.mySeat = null;
@@ -109,6 +110,7 @@ function setPhase(phase) {
 
 function setView(view) {
   state.view = view;
+  $('recenterBtn').hidden = true;
   const seat = SEAT_BY_ID.get(state.mySeat);
   scene.setView(view === 'bar' && seat ? { bar: seat.bar } : 'overview');
   $('viewBtn').textContent = view === 'bar' ? '전체 보기' : '내 자리';
@@ -230,6 +232,7 @@ function buildEntry() {
 function syncEntry() {
   crowd?.setGender(state.profile.gender);
   const g = state.profile.gender || 'm';
+  scene.setSelfPreview({ gender: g, variant: state.profile.color }); // 골목에 서 있는 내 모습도 바뀐다
   [...$('swatches').children].forEach((b, i) => {
     b.setAttribute('aria-checked', String(i === state.profile.color));
     b.style.backgroundImage = `url(/img/chars/${g}-${i}.png)`;
@@ -730,6 +733,11 @@ $('moveBtn').onclick = () => {
 };
 
 $('viewBtn').onclick = () => setView(state.view === 'bar' ? 'overview' : 'bar');
+// 화면을 돌려 본 뒤에는 "내 시점" 버튼으로 보던 자리로 돌아온다
+scene.onUserMoved = () => {
+  if (state.phase === 'seated') $('recenterBtn').hidden = false;
+};
+$('recenterBtn').onclick = () => setView(state.view);
 $('leaveBtn').onclick = () => {
   voice.hangup();
   net.send({ type: 'leave' });

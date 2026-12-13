@@ -21,8 +21,12 @@ export function buildElevator(scene) {
     g.add(box(M.brass, -h + 0.1, h - 0.1, 0.98, 1.03, z - side * 0.07, z - side * 0.03)); // 손잡이
     g.add(box(M.brass, -h, h, 0, 0.1, z - side * 0.02, z)); // 걸레받이
   }
-  // 바깥쪽 유리벽과 황동 프레임
-  g.add(box(M.pane, h, h + 0.02, 0, H, -h, h));
+  // 바깥쪽 유리벽과 황동 프레임 (바깥에서 안이 잘 보이도록 반사는 약하게)
+  const cabPane = M.pane.clone();
+  cabPane.metalness = 0.05;
+  cabPane.roughness = 0.35;
+  cabPane.opacity = 0.07;
+  g.add(box(cabPane, h, h + 0.02, 0, H, -h, h));
   for (const z of [-h, 0, h]) g.add(box(M.brass, h - 0.02, h + 0.04, 0, H, z - 0.025, z + 0.025));
   g.add(box(M.brass, h - 0.02, h + 0.04, 1.0, 1.05, -h, h));
 

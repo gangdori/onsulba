@@ -1,5 +1,6 @@
 // 바깥 세상: 밤하늘, 도시 스카이라인, 우리 빌딩 외벽, 그리고 1층 골목의 간판 없는 문
 import { THREE, std, glow, canvasTexture, mesh, box, seeded, M, mergeStatic } from './kit.js';
+import { NAV } from '/shared/layout.js';
 
 export const GROUND_Y = -70; // 루프탑(0)에서 70m 아래가 길바닥
 export const BUILDING = { x0: -12.2, x1: 21.4, z0: -7.7, z1: 10.4 };
@@ -130,18 +131,29 @@ function buildSkyline(scene) {
 function buildTower(scene) {
   const { x0, x1, z0, z1 } = BUILDING;
   const h = -GROUND_Y - 0.6;
-  const wall = (len, x, z, rotY, seed) => {
+  const wall = (len, x, z, rotY, seed, skirt = 0) => {
+    // skirt: 아래쪽을 그만큼 비운다 (정면 1층은 벽돌 외벽과 문 뒤 홀이 따로 있어 창문 벽이 문을 막으면 안 된다)
     const tex = windowTexture(seed, 0.22);
-    tex.repeat.set(len / 11, h / 42);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(len, h), new THREE.MeshBasicMaterial({ map: tex }));
-    m.position.set(x, GROUND_Y + h / 2, z);
+    tex.repeat.set(len / 11, (h - skirt) / 42);
+    tex.offset.set(0, skirt / 42);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(len, h - skirt), new THREE.MeshBasicMaterial({ map: tex }));
+    m.position.set(x, GROUND_Y + skirt + (h - skirt) / 2, z);
     m.rotation.y = rotY;
     scene.add(m);
   };
-  wall(x1 - x0, (x0 + x1) / 2, z1, 0, 21);
+  wall(x1 - x0, (x0 + x1) / 2, z1, 0, 21, 6.6);
   wall(x1 - x0, (x0 + x1) / 2, z0, Math.PI, 22);
-  wall(z1 - z0, x1, (z0 + z1) / 2, Math.PI / 2, 23);
+  // 오른쪽(+x) 외벽: 전망 엘리베이터가 다니는 샤프트 자리를 비워 두고 두 조각으로
+  const SH = { z0: NAV.doorZ - 1.35, z1: NAV.doorZ + 1.35, depth: 2.45 };
+  wall(SH.z0 - z0, x1, (z0 + SH.z0) / 2, Math.PI / 2, 23);
+  wall(z1 - SH.z1, x1, (SH.z1 + z1) / 2, Math.PI / 2, 25);
   wall(z1 - z0, x0, (z0 + z1) / 2, -Math.PI / 2, 24);
+  // 샤프트: 안쪽 벽·양옆 벽과 레일 (엘리베이터는 이 홈을 타고 오른다)
+  const shaft = std('#0e0f15', { roughness: 0.9 });
+  const rail = std('#2b2c31', { roughness: 0.4, metalness: 0.7 });
+  scene.add(box(shaft, x1 - SH.depth, x1 - SH.depth + 0.1, GROUND_Y, -0.6, SH.z0, SH.z1));
+  for (const z of [SH.z0, SH.z1]) scene.add(box(shaft, x1 - SH.depth, x1, GROUND_Y, -0.6, z - 0.05, z + 0.05), box(rail, x1 - 0.04, x1 + 0.14, GROUND_Y, -0.6, z - 0.14, z + 0.04));
+  for (let y = GROUND_Y + 3.3; y < -1; y += 3.3) scene.add(box(rail, x1 - SH.depth + 0.1, x1 - SH.depth + 0.22, y - 0.05, y + 0.05, SH.z0, SH.z1)); // 샤프트 안쪽 가로 띠
 
   const concrete = std('#24262d', { roughness: 0.95 });
   scene.add(box(concrete, x0, x1, -0.6, -0.02, z0, z1));
@@ -180,20 +192,62 @@ function buildStreet(scene) {
     }
   });
   brick.wrapS = brick.wrapT = THREE.RepeatWrapping;
-  brick.repeat.set(17, 4);
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(BUILDING.x1 - BUILDING.x0, 6.6), std('#ffffff', { map: brick, roughness: 0.9 }));
-  wall.position.set((BUILDING.x0 + BUILDING.x1) / 2, 3.3, zf + 0.02);
-  g.add(wall);
+  // 벽돌 벽은 문 자리를 비워 두고 세 조각으로 (문이 열리면 안쪽 엘리베이터 홀이 보인다)
+  const brickMat = std('#ffffff', { map: brick, roughness: 0.9 });
+  const PER_M = { x: 17 / (BUILDING.x1 - BUILDING.x0), y: 4 / 6.6 };
+  const wallPiece = (x0, x1, y0, y1) => {
+    const tex = brick.clone();
+    tex.needsUpdate = true;
+    tex.repeat.set((x1 - x0) * PER_M.x, (y1 - y0) * PER_M.y);
+    tex.offset.set(((x0 - BUILDING.x0) * PER_M.x) % 1, (y0 * PER_M.y) % 1);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), brickMat.clone());
+    m.material.map = tex;
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, zf + 0.02);
+    g.add(m);
+  };
+  wallPiece(BUILDING.x0, -0.72, 0, 6.6);
+  wallPiece(0.72, BUILDING.x1, 0, 6.6);
+  wallPiece(-0.72, 0.72, 2.66, 6.6);
   g.add(box(std('#15161b'), BUILDING.x0, BUILDING.x1, 6.5, 6.8, zf, zf + 0.25));
+
+  // 문 뒤 엘리베이터 홀: 카펫·나무 벽·불 켜진 천장, 안쪽 끝에 루프탑 전망 엘리베이터와 같은 문
+  const hall = new THREE.Group();
+  const HZ = zf - 2.8; // 홀 안쪽 끝(엘리베이터 문)
+  const wood = std('#3a2418', { roughness: 0.6 });
+  const dark = std('#15161b', { roughness: 0.6, metalness: 0.4 });
+  hall.add(box(std('#3a161c', { roughness: 0.95 }), -0.95, 0.95, 0.1, 0.17, HZ - 0.1, zf)); // 카펫
+  for (const side of [-1, 1]) hall.add(box(wood, side * 0.95 - 0.04, side * 0.95 + 0.04, 0.1, 2.9, HZ - 0.1, zf), box(M.brass, side * 0.95 - 0.06, side * 0.95 + 0.06, 0.98, 1.03, HZ, zf - 0.2));
+  hall.add(box(dark, -1.0, 1.0, 2.9, 3.0, HZ - 0.1, zf), box(glow('#ffe2bd'), -0.5, 0.5, 2.87, 2.89, zf - 2.1, zf - 0.9));
+  // 엘리베이터 문: 어두운 벽 속 황동 테두리, 두 짝의 강철 문, 층 표시등
+  const steel = std('#8b7a5e', { roughness: 0.4, metalness: 0.5 });
+  hall.add(box(dark, -1.0, 1.0, 0.1, 3.0, HZ - 0.3, HZ - 0.1));
+  hall.add(box(M.brass, -0.56, -0.5, 0.1, 2.35, HZ - 0.12, HZ), box(M.brass, 0.5, 0.56, 0.1, 2.35, HZ - 0.12, HZ), box(M.brass, -0.56, 0.56, 2.3, 2.36, HZ - 0.12, HZ));
+  hall.add(box(glow('#ffb35c'), -0.16, 0.16, 2.45, 2.58, HZ - 0.1, HZ - 0.08), box(M.brass, 0.68, 0.8, 1.1, 1.3, HZ - 0.1, HZ - 0.08), box(glow('#ffd9a3'), 0.71, 0.77, 1.17, 1.23, HZ - 0.085, HZ - 0.075));
+  // 문 너머 엘리베이터 안쪽(문이 열리면 보인다): 카펫과 나무 벽, 불빛
+  const cabZ0 = HZ - 2.5;
+  hall.add(box(std('#3a161c', { roughness: 0.95 }), -0.9, 0.9, 0.1, 0.17, cabZ0, HZ - 0.1), box(wood, -0.9, 0.9, 0.1, 2.6, cabZ0 - 0.06, cabZ0), box(wood, -0.96, -0.9, 0.1, 2.6, cabZ0, HZ), box(wood, 0.9, 0.96, 0.1, 2.6, cabZ0, HZ));
+  hall.add(box(M.brass, -0.88, 0.88, 0.98, 1.03, cabZ0 + 0.02, cabZ0 + 0.06), box(dark, -0.9, 0.9, 2.6, 2.7, cabZ0, HZ), box(glow('#ffe2bd'), -0.45, 0.45, 2.57, 2.59, cabZ0 + 0.6, HZ - 0.8));
+  const liftDoors = [-1, 1].map((side) => {
+    const d = box(steel, side < 0 ? -0.5 : 0, side < 0 ? 0 : 0.5, 0.1, 2.3, HZ - 0.07, HZ - 0.03);
+    d.userData.closedX = d.position.x;
+    d.userData.side = side;
+    d.userData.dynamic = true;
+    hall.add(d);
+    return d;
+  });
+  const hallLight = new THREE.PointLight(0xffd2a0, 6, 7, 1.6);
+  hallLight.position.set(0, 2.5, zf - 1.3);
+  hall.add(hallLight);
+  lights.push(hallLight);
+  const cabLight = new THREE.PointLight(0xffd2a0, 5, 5, 1.6);
+  cabLight.position.set(0, 2.2, cabZ0 + 1.2);
+  hall.add(cabLight);
+  lights.push(cabLight);
+  g.add(hall);
 
   // 문틀 · 문 (경첩은 왼쪽)
   const frame = std('#0e0f12', { roughness: 0.5, metalness: 0.5 });
   g.add(box(frame, -0.72, -0.58, 0.16, 2.62, zf, zf + 0.14), box(frame, 0.58, 0.72, 0.16, 2.62, zf, zf + 0.14), box(frame, -0.72, 0.72, 2.5, 2.66, zf, zf + 0.14));
-  const inside = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 2.36), glow('#ffb46a'));
-  inside.position.set(0, 1.34, zf - 0.02);
-  inside.visible = false;
-  inside.userData.dynamic = true;
-  g.add(inside);
   const hinge = new THREE.Group();
   hinge.position.set(-0.58, 0.16, zf + 0.08);
   const leaf = box(std('#10261d', { roughness: 0.55 }), 0, 1.16, 0, 2.34, -0.035, 0.035);
@@ -259,7 +313,18 @@ function buildStreet(scene) {
 
   mergeStatic(g);
   scene.add(g);
-  return { group: g, lights, hinge, slotMat, inside };
+  return {
+    group: g,
+    lights,
+    hinge,
+    slotMat,
+    zf,
+    hallZ: HZ,
+    /** 홀 안쪽 엘리베이터 문: 0 닫힘 → 1 열림 */
+    setLiftOpen(k) {
+      for (const d of liftDoors) d.position.x = d.userData.closedX + d.userData.side * 0.47 * k;
+    },
+  };
 }
 
 export function buildCity(scene) {

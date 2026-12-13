@@ -229,6 +229,14 @@ button:disabled {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
+#recenterBtn {
+  position: absolute;
+  right: 12px;
+  bottom: 14px;
+  z-index: 3;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
 /* ---------- 첫 화면 혼잡도 ---------- */
 .crowd {
   margin: 4px 0 16px;

@@ -22,9 +22,10 @@ const FACE_DOOR = -Math.PI / 2; // 줄 선 사람은 문(-x) 쪽을 본다
 const SHOT = {
   streetUp: { pos: V(1.7, GROUND_Y + 1.5, BUILDING.z1 + 10.2), look: V(0.4, GROUND_Y + 46, BUILDING.z1), fov: 50 },
   street: { pos: V(1.7, GROUND_Y + 1.5, BUILDING.z1 + 10.2), look: V(0.25, GROUND_Y + 2.25, BUILDING.z1), fov: 50 },
-  doorway: { pos: V(0.15, GROUND_Y + 1.5, BUILDING.z1 + 2.2), look: V(0, GROUND_Y + 1.45, BUILDING.z1 - 2), fov: 50 },
-  cabView: { pos: V(-0.75, 1.5, 0.35), look: V(1.4, 1.1, -0.3), fov: 64 }, // 유리 너머 도시
-  cabDoor: { pos: V(0.6, 1.5, 0), look: V(-1.2, 1.35, 0), fov: 64 }, // 문 쪽
+  doorway: { pos: V(1.4, GROUND_Y + 3.0, BUILDING.z1 + 7.6), look: V(0, GROUND_Y + 1.0, BUILDING.z1 - 1.6), fov: 56 }, // 내 뒤에서 문 안쪽(홀·엘리베이터)을 본다
+  // 엘리베이터: 유리창 바깥 공중에서, 건물 외벽을 타고 오르는 유리 엘리베이터 속의 나를 본다 (cab 기준 좌표)
+  cabView: { pos: V(3.5, 2.0, 1.2), look: V(0, 0.9, -0.15), fov: 62 },
+  cabDoor: { pos: V(3.0, 2.1, 1.0), look: V(-0.7, 0.85, 0.05), fov: 62 }, // 문 앞으로 가 선 나
   stepOut: { pos: V(17.5, 1.62, NAV.doorZ), look: V(13.2, 1.2, NAV.doorZ), fov: 52 },
 };
 
@@ -55,6 +56,8 @@ export class BarScene {
     this.avatars = new Map(); // userId -> 손님
     this.tmpDir = new THREE.Vector3();
     this.focusUser = null; // 도크에서 고른 1:1 상대
+    this.preview = null; // 1층·엘리베이터에서 보이는 내 분신 (서버가 내 자리를 정하기 전까지)
+    this.previewProfile = null;
     this.ghosts = []; // 나가는 중인 손님
     this.seatUser = new Map(); // seatId -> userId
     this.orders = []; // 직원이 배달할 주문
@@ -98,9 +101,14 @@ export class BarScene {
     controls.maxPolarAngle = 1.32;
     controls.minAzimuthAngle = -1.15;
     controls.maxAzimuthAngle = 1.15;
+    const grab = new THREE.Vector3();
     controls.addEventListener('start', () => {
       this.goal = null;
       this.follow = false; // 손님이 직접 시점을 잡으면 따라가기를 멈춘다
+      grab.copy(camera.position);
+    });
+    controls.addEventListener('end', () => {
+      if (camera.position.distanceTo(grab) > 0.05) this.onUserMoved?.(); // 실제로 돌렸을 때만 (탭은 제외)
     });
 
     this.city = buildCity(scene);
@@ -123,6 +131,7 @@ export class BarScene {
           this.pendingUsers = null;
           this.setUsers(...args);
         }
+        if (this.previewProfile) this.setSelfPreview(this.previewProfile);
       })
       .catch((err) => console.error('characters', err));
 
@@ -227,8 +236,9 @@ export class BarScene {
     this.fast = 1;
     const s = this.city.street;
     s.hinge.rotation.y = 0;
-    s.inside.visible = false;
+    s.setLiftOpen(0);
     s.slotMat.color.set('#1b1611');
+    this.#placePreview();
     this.#pose(intro ? SHOT.streetUp : SHOT.street);
     const token = (this.streetIntro = {});
     if (intro) {
@@ -244,9 +254,16 @@ export class BarScene {
     const s = this.city.street;
     s.slotMat.color.set('#ffc37a');
     await this.#tween(0.55);
-    s.inside.visible = true;
     this.#shotTo(SHOT.doorway, 1.9);
-    await this.#tween(1.1, (k) => (s.hinge.rotation.y = ease(k) * 1.45));
+    const open = this.#tween(1.1, (k) => (s.hinge.rotation.y = ease(k) * 1.45));
+    // 문이 열리면 안쪽 엘리베이터 문도 열리고, 내 분신이 걸어 들어간다
+    this.#tween(0.5).then(() => this.#tween(0.9, (k) => s.setLiftOpen(ease(k))));
+    if (this.preview) {
+      this.preview.path = [{ x: 0, z: s.zf + 0.2 }, { x: 0, z: s.hallZ - 1.3 }];
+      this.preview.step = 0;
+    }
+    await open;
+    await this.#tween(0.9);
   }
 
   /** 엘리베이터를 타고 루프탑까지. onFloor(층) 으로 층수를 알려 준다 */
@@ -256,6 +273,7 @@ export class BarScene {
     this.cab.group.position.y = GROUND_Y;
     this.cab.setOpen(0);
     this.cabHold = true;
+    this.#placePreview();
     this.#pose(SHOT.cabView, this.cab.group);
     this.riding = true;
     this.labelsHold = true; // 엘리베이터 문이 열리기 전에는 이름표가 문 위로 비치지 않게
@@ -268,6 +286,12 @@ export class BarScene {
     });
     await this.#tween(4.4);
     this.#shotTo(SHOT.cabDoor, 1.7);
+    if (this.preview) {
+      // 내릴 준비: 문 앞으로 가서 문 쪽을 본다
+      this.preview.path = [{ x: -0.5, z: 0.1 }];
+      this.preview.step = 0;
+      this.preview.faceAfter = -Math.PI / 2;
+    }
     await rise;
     this.riding = false;
     await this.#tween(0.4);
@@ -299,6 +323,7 @@ export class BarScene {
   /** 연출 없이 바로 루프탑으로 (새로고침으로 자리에 돌아온 경우 등) */
   showRoof(view) {
     this.#setStage('roof');
+    this.#dropPreview();
     this.fast = 1;
     this.riding = false;
     this.cabHold = false;
@@ -510,6 +535,7 @@ export class BarScene {
       let av = this.avatars.get(id);
       const isNew = !av;
       if (!av) av = this.#makeAvatar(u);
+      if (isNew && id === myId) this.#dropPreview();
       av.user = u;
       av.nameEl.textContent = u.name;
       av.tag.classList.toggle('me', id === myId);
@@ -692,6 +718,46 @@ export class BarScene {
     if (av?.atSeat) av.cheers = 1.3;
   }
 
+  /** 입장 카드에서 고른 내 모습: 1층 골목과 엘리베이터에서 3인칭으로 보인다 */
+  setSelfPreview(profile) {
+    this.previewProfile = profile;
+    if (!charactersReady()) return;
+    this.#dropPreview();
+    const p = createPerson({ gender: profile.gender || 'm', variant: profile.variant || 0 });
+    p.path = [];
+    p.step = 0;
+    p.heading = 0;
+    this.preview = p;
+    this.#placePreview();
+  }
+
+  #dropPreview() {
+    if (!this.preview) return;
+    this.preview.group.parent?.remove(this.preview.group);
+    this.preview = null;
+  }
+
+  /** 지금 무대에 맞는 자리에 분신을 세운다 */
+  #placePreview() {
+    const p = this.preview;
+    if (!p) return;
+    p.path = [];
+    p.faceAfter = null;
+    if (this.stage === 'elevator') {
+      this.cab.group.add(p.group);
+      p.group.position.set(0.2, 0, -0.1);
+      p.heading = p.group.rotation.y = Math.PI / 2; // 유리창(+x) 너머 도시를 본다
+    } else if (this.stage === 'street') {
+      const s = this.city.street;
+      s.group.add(p.group);
+      p.group.position.set(0.3, 0.16, s.zf + 2.6);
+      p.heading = p.group.rotation.y = Math.PI; // 문(-z)을 본다
+    } else {
+      p.group.parent?.remove(p.group);
+    }
+    walkCycle(p, 0, 0);
+  }
+
   setSpeaking(userId, on) {
     const av = this.avatars.get(userId);
     if (!av || av.speaking === on) return;
@@ -748,6 +814,11 @@ export class BarScene {
       dist = THREE.MathUtils.clamp(Math.max(2.9 / (t * aspect), 3.4 / t), 8, 22);
     }
     return { pos: target.clone().addScaledVector(dir.normalize(), dist), target };
+  }
+
+  /** 손님이 돌려 놓은 시점을 지금 보던 자리로 되돌린다 */
+  resetView() {
+    this.setView(this.view);
   }
 
   /** 'overview' | 'foyer' | { bar } */
@@ -992,6 +1063,13 @@ export class BarScene {
 
     // 골목을 보는 동안에도 루프탑은 계속 돌아간다 (올라갔을 때 밀린 일이 한꺼번에 일어나지 않게)
     for (const st of this.staff) this.#updateStaff(st, real);
+    if (this.preview && this.preview.group.parent) {
+      const p = this.preview;
+      p.update(real);
+      const wasWalking = p.path.length > 0;
+      if (!this.#stepAlong(p, real, WALK_SPEED * 0.8) && wasWalking && p.faceAfter !== null) p.heading = p.faceAfter;
+      p.headTurn = Math.sin(t * 0.4) * 0.15;
+    }
     this.#updateDoors(real);
     this.#updateAvatars(real, t);
     if (this.stage !== 'street') {
