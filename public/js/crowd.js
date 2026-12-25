@@ -25,7 +25,8 @@
     make('rect', { x: 0, y: 0, width: 300, height: 5, rx: 2, fill: 'rgba(243,168,92,0.55)' }); // 백바
     for (var b = 0; b < 3; b++) {
       var ox = 18 + b * 100;
-      make('path', { d: 'M' + (ox + 13) + ' 6 V58 H' + (ox + 51) + ' V6', fill: 'none', stroke: 'rgba(243,168,92,0.5)', 'stroke-width': 7, 'stroke-linejoin': 'round' });
+      make('path', { d: 'M' + (ox + 13) + ' 6 V58 H' + (ox + 51) + ' V6', fill: 'none', stroke: ['#f97779','#55cdb6','#aa93f6'][b], 'stroke-width': 7, 'stroke-linejoin': 'round' });
+      make('text', { x: ox + 32, y: 35, fill:'#f8e6cf', 'text-anchor':'middle', 'font-size':11 }).textContent = ['노을','달빛','새벽'][b];
       for (var o = 0; o < 8; o++) {
         var p = spot(o);
         var g = status.seats && status.seats[b + '-' + o];

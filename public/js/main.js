@@ -1,5 +1,6 @@
 // 스타베리 온술바 클라이언트: 입장 → (성비 대기) → 착석 → 옆자리와 채팅/통화
 import { SEATS, SEAT_BY_ID, neighborSeats, DRINKS, MENU_SECTIONS, WALLET, AVATAR_COLORS, CHARACTER_NAMES } from '/shared/layout.js';
+import { ZONES, OPTIONS, saveSettings } from './garden-settings.js';
 import { BarScene } from './scene.js';
 import { Net } from './net.js';
 import { Voice } from './voice.js';
@@ -93,13 +94,11 @@ function setPhase(phase) {
   document.body.dataset.phase = phase;
   $('entry').hidden = phase !== 'street';
   $('ride').hidden = phase !== 'elevator';
-  $('peek').hidden = true;
+  showGarden(phase === 'seated');
   $('waiting').hidden = phase !== 'waiting';
   $('dock').hidden = phase !== 'seated';
   $('leaveBtn').hidden = phase !== 'seated';
-  $('viewBtn').hidden = phase !== 'seated';
   $('recenterBtn').hidden = phase !== 'seated'; // 언제든 손으로 돌려볼 수 있으니 자리에 앉아 있는 동안은 늘 보인다
-  scene.setPanel(phase === 'street' || phase === 'waiting' || phase === 'seated');
   if (phase !== 'seated') {
     state.mySeat = null;
     setMoveMode(false);
@@ -108,12 +107,74 @@ function setPhase(phase) {
   }
 }
 
-function setView(view) {
-  state.view = view;
-  const seat = SEAT_BY_ID.get(state.mySeat);
-  scene.setView(view === 'bar' && seat ? { bar: seat.bar } : 'overview');
-  $('viewBtn').textContent = view === 'bar' ? '전체 보기' : '내 자리';
+function showGarden(visible) {
+  setPhoto(false);
+  $('peekBack').hidden = !visible || state.phase !== 'street';
+  $('gardenBtn').hidden = $('gardenNav').hidden = $('viewBtn').hidden = !visible;
+  document.body.classList.toggle('garden', visible);
 }
+
+function setPhoto(on) {
+  if (on && voice.state !== 'idle') return toast('통화를 마친 뒤 감상 모드를 사용할 수 있어요.');
+  document.body.classList.toggle('photo', on);
+  $('viewBtn').textContent = on ? '메뉴 보기' : '감상 모드';
+  $('viewBtn').setAttribute('aria-pressed', on);
+  scene.setPanel(!on && (!$('entry').hidden || state.phase === 'waiting' || state.phase === 'seated'));
+  if (on) {
+    closeProfile();
+    if (state.moveMode) setMoveMode(false);
+  }
+  toggleOptions(false);
+}
+function toggleOptions(on) {
+  $('gardenOptions').hidden = !on;
+  $('gardenBtn').setAttribute('aria-expanded', on);
+}
+function markView(view) {
+  state.view = view;
+  for (const button of $('gardenNav').children) {
+    button.setAttribute('aria-pressed', button.dataset.view === String(view));
+  }
+}
+function setView(view) {
+  const seat = SEAT_BY_ID.get(state.mySeat);
+  if (view === 'bar' && !seat) return;
+  if (view === 'bar' && state.moveMode) setMoveMode(false);
+  closeProfile();
+  markView(view);
+  scene.follow = false;
+  scene.setView(view === 'bar' ? { bar: seat.bar, seatId: seat.id } : view === 'overview' ? view : { bar: Number(view) });
+}
+for (const button of $('gardenNav').children) button.onclick = () => setView(button.dataset.view);
+$('gardenBtn').onclick = () => toggleOptions($('gardenOptions').hidden);
+$('gardenClose').onclick = () => {
+  toggleOptions(false);
+  $('gardenBtn').focus();
+};
+$('viewBtn').onclick = () => setPhoto(!document.body.classList.contains('photo'));
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!$('gardenOptions').hidden) $('gardenClose').click();
+  else if (document.body.classList.contains('photo')) setPhoto(false);
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#gardenOptions,#gardenBtn')) toggleOptions(false);
+});
+const garden = scene.roof.garden;
+const selects = $('gardenOptions').querySelectorAll('select');
+for (const select of selects) {
+  for (const [value, label] of Object.entries(OPTIONS[select.name])) select.add(new Option(label, value));
+  select.value = garden.settings[select.name];
+  select.onchange = () => {
+    garden.setSettings({ [select.name]: select.value });
+    saveSettings(garden.settings);
+  };
+}
+$('gardenAuto').onclick = () => {
+  for (const select of selects) select.value = 'auto';
+  garden.setSettings({ sky: 'auto', weather: 'auto', season: 'auto' });
+  saveSettings(garden.settings);
+};
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 /** 장면이 바뀌는 순간을 가리는 암전 */
@@ -145,6 +206,7 @@ async function goUp() {
   }
   setTimeout(() => seenRide && scene.skipRide(3.5), 50);
   const ride = scene.rideElevator((floor) => {
+    $('rideMoon').style.setProperty('--phase', ((floor-1)/16)*100+'%');
     $('floor').textContent = floor >= 17 ? 'R' : floor;
     if (floor >= 17) $('rideText').textContent = '루프탑입니다. 문이 열립니다';
   });
@@ -211,17 +273,19 @@ function buildEntry() {
   // 입장하지 않고 루프탑을 내려다본다 (얼마나 붐비는지 직접 확인)
   $('peekBar').onclick = async () => {
     await fade(true, 300);
+    if (state.phase !== 'street') return fade(false, 300);
     $('entry').hidden = true;
-    $('peek').hidden = false;
-    scene.setPanel(false);
-    scene.showRoof('overview');
+    showGarden(true);
+    const small = innerWidth < 700;
+    markView(small ? '1' : 'overview');
+    scene.showRoof(small ? {bar:1} : 'overview');
     await fade(false, 500);
   };
   $('peekBack').onclick = async () => {
     await fade(true, 300);
-    $('peek').hidden = true;
+    if (state.phase !== 'street') return fade(false, 300);
     $('entry').hidden = false;
-    scene.setPanel(true);
+    showGarden(false);
     scene.enterStreet(false);
     await fade(false, 500);
   };
@@ -486,13 +550,12 @@ function onSeated(seatId, { fromQueue, moved, silent } = {}) {
     if (state.needOrder) needOrderTimer = setTimeout(() => state.needOrder && state.phase === 'seated' && (scene.onSelfSeated?.(), 0), 20000); // 화면이 멈춰 있어도 20초 안에는 부른다
     pushLog('bar', {
       system: true,
-      text: paidNow ? `${seat.bar + 1}번 바 자리예요. 남은 시간 동안 편히 계세요.` : `${seat.bar + 1}번 바 자리예요. ${stayDeadlineText()} 앉으면 직원이 주문을 받으러 와요.`,
+      text: paidNow ? `${ZONES[seat.bar]} 바 자리예요. 남은 시간 동안 편히 계세요.` : `${ZONES[seat.bar]} 바 자리예요. ${stayDeadlineText()} 앉으면 직원이 주문을 받으러 와요.`,
     });
   }
   setPhase('seated');
   setMoveMode(false);
-  state.view = 'bar';
-  $('viewBtn').textContent = '전체 보기';
+  markView('bar');
   if (silent) {
     // 새로고침으로 돌아온 경우: 연출 없이 바로 내 자리
     if (firstTime) scene.showRoof({ bar: seat.bar });
@@ -507,9 +570,9 @@ function onSeated(seatId, { fromQueue, moved, silent } = {}) {
     navigator.vibrate?.([120, 60, 120]);
     toast('자리가 났어요! 호스트가 문을 열어 줍니다 🍶', 4500);
   } else if (moved) {
-    toast(`${seat.bar + 1}번 바로 걸어가는 중이에요`);
+    toast(`${ZONES[seat.bar]} 바로 걸어가는 중이에요`);
   } else {
-    toast(`호스트가 문을 열어 줍니다. ${seat.bar + 1}번 바로 안내할게요`, 4000);
+    toast(`호스트가 문을 열어 줍니다. ${ZONES[seat.bar]} 바로 안내할게요`, 4000);
   }
 }
 
@@ -543,7 +606,7 @@ function renderTabs() {
     const tab = btn.dataset.tab;
     const peer = tab === 'bar' ? null : state.neighbors[tab];
     const label = btn.querySelector('.tab-label');
-    if (tab === 'bar') label.textContent = '우리 바';
+    if (tab === 'bar') label.textContent = state.mySeat ? ZONES[SEAT_BY_ID.get(state.mySeat).bar]+' 바' : '우리 바';
     else label.textContent = peer ? peer.name : '빈자리'; // 방향은 캡션이 늘 보여 준다
     btn.dataset.gender = peer?.gender || '';
     btn.classList.toggle('empty', tab !== 'bar' && !peer);
@@ -671,6 +734,7 @@ function renderMenu() {
 }
 
 function openMenu(mode) {
+  if (document.body.classList.contains('photo')) setPhoto(false);
   menuMode = mode;
   renderMenu();
   $('menu').hidden = false;
@@ -720,10 +784,10 @@ function setMoveMode(on) {
   scene.setMoveMode(on ? state.profile.gender : null);
   $('moveBtn').classList.toggle('on', on);
   $('moveBtn').textContent = on ? '✕ 옮기기 취소' : '💺 자리 옮기기';
-  hint(on ? '빛나는 빈자리를 누르면 옮겨 앉아요' : '');
+  hint(on ? '구역을 고른 뒤 ＋를 누르면 이동해요' : '');
   if (on) {
     closeProfile();
-    setView('overview');
+    setView(String(SEAT_BY_ID.get(state.mySeat).bar));
   }
 }
 $('moveBtn').onclick = () => {
@@ -731,9 +795,6 @@ $('moveBtn').onclick = () => {
   if (!state.moveMode) setView('bar');
 };
 
-$('viewBtn').onclick = () => setView(state.view === 'bar' ? 'overview' : 'bar');
-// 화면을 손으로 돌려 본 뒤 "내 시점" 버튼으로 보던 자리(내 자리 / 전체 보기)로 돌아온다
-$('recenterBtn').onclick = () => setView(state.view);
 $('leaveBtn').onclick = () => {
   voice.hangup();
   net.send({ type: 'leave' });
@@ -764,7 +825,7 @@ function renderProfile() {
     const seat = SEAT_BY_ID.get(profileTarget.seatId);
     if (state.byId.size && state.users.some((u) => u.seatId === seat.id)) return closeProfile();
     $('pfDot').style.background = 'transparent';
-    $('pfName').textContent = `${seat.bar + 1}번 바 빈자리`;
+    $('pfName').textContent = `${ZONES[seat.bar]} 바 빈자리`;
     if (seat.gender === state.profile.gender) {
       $('pfMeta').textContent = '여기로 옮겨 앉을 수 있어요';
       add('여기로 옮기기', 'primary', () => {
@@ -783,7 +844,7 @@ function renderProfile() {
   const seat = SEAT_BY_ID.get(u.seatId);
   $('pfDot').style.backgroundImage = `url(/img/chars/${u.gender}-${u.color % AVATAR_COLORS.length}.png)`;
   $('pfName').textContent = u.id === state.myId ? `${u.name} (나)` : u.name;
-  const meta = [GENDER[u.gender], drinkOf(u.drink)?.label || '주문 전', `${seat.bar + 1}번 바`];
+  const meta = [GENDER[u.gender], drinkOf(u.drink)?.label || '주문 전', `${ZONES[seat.bar]} 바`];
   if (u.busy) meta.push('통화 중');
   $('pfMeta').textContent = meta.join(' · ');
   if (u.id === state.myId) return;
@@ -829,6 +890,7 @@ function renderProfile() {
 }
 
 scene.onPickUser = (userId) => {
+  if (document.body.classList.contains('photo')) return;
   if (state.phase !== 'seated' || !userId) return closeProfile();
   // 옆자리 손님을 누르면 그 손님의 대화 탭이 바로 열린다
   const side = state.neighbors.left?.id === userId ? 'left' : state.neighbors.right?.id === userId ? 'right' : null;
@@ -838,6 +900,7 @@ scene.onPickUser = (userId) => {
   renderProfile();
 };
 scene.onPickSeat = (seatId) => {
+  if (document.body.classList.contains('photo')) return;
   if (state.phase !== 'seated') return;
   const seat = SEAT_BY_ID.get(seatId);
   if (state.moveMode) {
@@ -908,6 +971,7 @@ voice.addEventListener('change', (e) => {
   if (vs === 'ringing') {
     if (state.blocked.has(peerId)) return voice.decline();
     $('incTitle').textContent = `${nameOf(peerId)} 님이 통화를 걸었어요`;
+    if (document.body.classList.contains('photo')) setPhoto(false);
     sfx.ring();
     navigator.vibrate?.([200, 100, 200]);
     ringTimer = setInterval(() => sfx.ring(), 2600);

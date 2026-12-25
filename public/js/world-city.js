@@ -253,7 +253,13 @@ function buildStreet(scene) {
   const leaf = box(std('#10261d', { roughness: 0.55 }), 0, 1.16, 0, 2.34, -0.035, 0.035);
   const slotMat = glow('#1b1611');
   hinge.add(leaf, box(M.brass, 0.08, 1.08, 0.06, 0.34, 0.03, 0.045), box(M.brass, 0.3, 0.86, 1.5, 1.68, 0.03, 0.045), box(slotMat, 0.34, 0.82, 1.54, 1.64, 0.04, 0.05));
-  hinge.add(mesh(new THREE.SphereGeometry(0.045, 10, 8), M.brass, 1.02, 1.05, 0.07, false));
+  // 초승달 문고리도 경첩과 함께 열린다.
+  const moon = new THREE.Shape();
+  moon.absarc(0, 0, .121, .87, 5.41, false);
+  moon.quadraticCurveTo(-.105, 0, .078, .093);
+  const pull = mesh(new THREE.ExtrudeGeometry(moon, { depth: .025, bevelThickness: .006, bevelSize: .005, bevelSegments: 2 }), glow('#ffda8b'), .966, 1.05, .085, false);
+  pull.rotation.z = -.42;
+  hinge.add(pull, mesh(new THREE.SphereGeometry(.043, 10, 8), M.brass, .89, 1.08, .059, false));
   hinge.userData.dynamic = true;
   g.add(hinge);
   g.add(box(std('#2b2c33'), -0.9, 0.9, 0.16, 0.24, zf, zf + 0.5));

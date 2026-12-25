@@ -4,14 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#0c0e15" />
-    <title>스타베리 온술바 — 아는 사람만 올라가는 온라인 루프탑 바</title>
+    <title>스타베리 온술바 — 달의 정원 · 17층 루프탑 바</title>
     <meta name="description" content="스타베리 온술바 — 로그인 없이 올라가 옆자리 손님과 채팅·통화로 한잔하는 온라인 루프탑 칵테일 바." />
     <meta name="robots" content="index,follow" />
     <link rel="canonical" href="https://onsulba.starberry.studio/" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://onsulba.starberry.studio/" />
     <meta property="og:locale" content="ko_KR" />
-    <meta property="og:title" content="스타베리 온술바 — 아는 사람만 올라가는 온라인 루프탑 바" />
+    <meta property="og:title" content="스타베리 온술바 — 달의 정원 · 17층 루프탑 바" />
     <meta property="og:description" content="간판 없는 17층. 로그인 없이 올라가 옆자리 손님과 채팅·통화로 한잔하는 온라인 루프탑 칵테일 바." />
     <meta property="og:site_name" content="스타베리 온술바" />
     <meta property="og:image" content="https://onsulba.starberry.studio/img/og.png" />
@@ -19,7 +19,7 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="밤의 루프탑 바 카운터에 앉아 있는 손님들의 3D 장면" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="스타베리 온술바 — 아는 사람만 올라가는 온라인 루프탑 바" />
+    <meta name="twitter:title" content="스타베리 온술바 — 달의 정원 · 17층 루프탑 바" />
     <meta name="twitter:description" content="로그인 없이 올라가 옆자리 손님과 채팅·통화로 한잔하는 온라인 루프탑 칵테일 바." />
     <meta name="twitter:image" content="https://onsulba.starberry.studio/img/og.png" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
@@ -78,11 +78,17 @@
         <p id="loading">루프탑 불을 켜는 중…</p>
         <div id="labels" aria-hidden="true"></div>
         <div id="hint" hidden></div>
-        <button type="button" id="recenterBtn" class="ghost" hidden title="보던 자리로 돌아가기">↺ 내 시점</button>
+        <nav id="gardenNav" hidden aria-label="루프탑 시점">
+          <button type="button" data-view="overview">전체</button>
+          <button type="button" data-view="0">노을</button>
+          <button type="button" data-view="1">달빛</button>
+          <button type="button" data-view="2">새벽</button>
+          <button type="button" data-view="bar" id="recenterBtn" hidden>내 시점</button>
+        </nav>
       </div>
 
       <header id="topbar">
-        <div class="brand"><small>스타베리</small>온술바</div>
+        <div class="brand"><small>온술바 · 17F</small>달의 정원</div>
         <div class="stats" id="stats" aria-live="polite">
           <span class="stat m"><i></i>남 <b id="countM">0</b></span>
           <span class="stat f"><i></i>여 <b id="countF">0</b></span>
@@ -90,15 +96,26 @@
           <span class="stat wait" id="waitStat" hidden>대기 <b id="countWait">0</b></span>
         </div>
         <div class="top-actions">
-          <button class="ghost" id="viewBtn" type="button" hidden>전체 보기</button>
+          <button class="ghost" id="gardenBtn" type="button" hidden aria-expanded="false" aria-controls="gardenOptions">풍경</button>
+          <button class="ghost" id="viewBtn" type="button" hidden>감상 모드</button>
+          <button type="button" class="ghost" id="peekBack" hidden>돌아가기</button>
           <button class="ghost" id="leaveBtn" type="button" hidden>나가기</button>
         </div>
       </header>
 
+      <section id="gardenOptions" hidden aria-label="달의 정원 풍경">
+        <div class="setting-title"><strong>오늘의 풍경</strong><button type="button" class="ghost" id="gardenClose">닫기</button></div>
+        <label>하늘<select name="sky"></select></label>
+        <label>날씨<select name="weather"></select></label>
+        <label>시즌 장식<select name="season"></select></label>
+        <p>자동 설정은 한국 시간을 따릅니다. 날씨는 실제 기상 정보와 무관한 연출이에요. 변경 사항은 내 화면에만 적용돼요.</p>
+        <button type="button" id="gardenAuto" class="link">모두 자동으로</button>
+      </section>
+
       <!-- 입장 카드: 로그인 없이 성별만 고르면 바로 착석 -->
       <section id="entry" class="card" aria-labelledby="entryTitle">
-        <p class="eyebrow">간판 없는 17층 · 로그인 없이</p>
-        <h1 id="entryTitle">아는 사람만 올라가는 <em>루프탑 바</em></h1>
+        <p class="eyebrow">스타베리 온술바 · 로그인 없이</p>
+        <h1 id="entryTitle">달빛 아래, <em>오늘의 한 잔</em></h1>
 
         <!-- 지금 얼마나 붐비는지: 3D 가 뜨기 전에 바로 보인다 -->
         <div class="crowd" id="crowd" data-level="calm">
@@ -109,7 +126,7 @@
           <svg id="seatMap" viewBox="0 0 300 80" role="img" aria-label="바 3개의 좌석 현황"></svg>
           <div class="crowd-foot">
             <p id="crowdNote">성별을 고르면 바로 앉을 수 있는지 알려 드려요.</p>
-            <button type="button" class="link" id="peekBar">👀 들여다보기</button>
+            <button type="button" class="link" id="peekBar">정원 둘러보기</button>
           </div>
         </div>
 
@@ -157,15 +174,9 @@
         <button class="secondary" id="cancelWait" type="button">대기 취소</button>
       </section>
 
-      <!-- 들여다보기: 입장하지 않고 루프탑을 구경 -->
-      <div id="peek" hidden>
-        <span>지금 루프탑의 모습이에요</span>
-        <button type="button" class="primary" id="peekBack">← 돌아가서 올라가기</button>
-      </div>
-
       <!-- 엘리베이터 안: 층 표시 -->
       <div id="ride" hidden>
-        <div class="floor-box"><span class="arrow">▲</span><span id="floor">1</span></div>
+        <div class="floor-box"><span id="rideMoon" aria-hidden="true"></span><span id="floor">1</span></div>
         <p id="rideText">17층 루프탑으로 올라가는 중</p>
         <button type="button" class="ghost" id="skipRide">건너뛰기</button>
       </div>
@@ -211,7 +222,7 @@
       <div id="menu" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="menuTitle">
         <div class="menu-card">
           <button type="button" class="menu-close" id="menuClose" aria-label="메뉴판 덮기">✕</button>
-          <p class="menu-brand">STARBERRY ONSULBA · ROOFTOP 17F</p>
+          <p class="menu-brand">ONSULBA · MOON GARDEN · 17F</p>
           <h2 id="menuTitle">Cocktail Menu</h2>
           <p class="menu-sub" id="menuSub"></p>
           <div id="menuList"></div>

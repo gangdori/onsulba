@@ -27,8 +27,8 @@ export function buildElevator(scene) {
   cabPane.roughness = 0.35;
   cabPane.opacity = 0.07;
   g.add(box(cabPane, h, h + 0.02, 0, H, -h, h));
-  for (const z of [-h, 0, h]) g.add(box(M.brass, h - 0.02, h + 0.04, 0, H, z - 0.025, z + 0.025));
-  g.add(box(M.brass, h - 0.02, h + 0.04, 1.0, 1.05, -h, h));
+  for (const z of [-h, h]) g.add(box(M.brass, h - 0.02, h + 0.04, 0, H, z - 0.025, z + 0.025));
+  g.add(box(M.brass, h - 0.02, h + 0.04, 0.18, 0.22, -h, h));
 
   // 문 (로비 쪽): 양쪽으로 열리는 두 짝
   const steel = std('#8b7a5e', { roughness: 0.4, metalness: 0.5 });

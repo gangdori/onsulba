@@ -6,7 +6,7 @@ import { loadCharacters, charactersReady, createPerson, setPose, walkCycle, SCAL
 import { buildCity, GROUND_Y, BUILDING } from './world-city.js';
 import { buildElevator } from './world-elevator.js';
 import { buildRoof } from './world-roof.js';
-import { GEO, SEATS, SEAT_BY_ID, BAR_COUNT, barCenterX, NAV, QUEUE_VISIBLE, queueSlot, walkRoute } from '/shared/layout.js';
+import { GEO, SEATS, SEAT_BY_ID, neighborSeats, BAR_COUNT, barCenterX, NAV, QUEUE_VISIBLE, queueSlot, walkRoute } from '/shared/layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 /** 그룹에서 떼어 내고 그 안의 도형을 GPU에서 지운다 (재질은 공유하므로 남긴다) */
@@ -15,6 +15,9 @@ function disposeGroup(parent, obj) {
   obj.traverse((o) => o.geometry?.dispose());
 }
 const FOV = 42;
+const DRINK_Y = TOP_Y + 0.007;
+const coasterShape = new THREE.CylinderGeometry(0.136, 0.136, 0.006, 22);
+const coasterMat = new THREE.MeshBasicMaterial({ color: 0x263245 });
 const WALK_SPEED = 2.3; // 손님 걸음 (m/s)
 const FACE_DOOR = -Math.PI / 2; // 줄 선 사람은 문(-x) 쪽을 본다
 
@@ -30,7 +33,6 @@ const SHOT = {
 };
 
 // ---------- 직원이 다니는 길 ----------
-const LANE_END_Z = GEO.tipZ - GEO.counterDepth - 0.45;
 const laneOf = (x, z) => {
   if (z <= GEO.frontZ + 0.05) return -1; // 가로 통로
   let best = 0;
@@ -54,7 +56,8 @@ export class BarScene {
     this.container = container;
     this.labelLayer = labelLayer;
     this.avatars = new Map(); // userId -> 손님
-    this.tmpDir = new THREE.Vector3();
+    this.reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    this.pins = new Map();
     this.focusUser = null; // 도크에서 고른 1:1 상대
     this.preview = null; // 1층·엘리베이터에서 보이는 내 분신 (서버가 내 자리를 정하기 전까지)
     this.previewProfile = null;
@@ -96,7 +99,7 @@ export class BarScene {
     controls.dampingFactor = 0.08;
     controls.enablePan = false;
     controls.minDistance = 4;
-    controls.maxDistance = 50;
+    controls.maxDistance = 85;
     controls.minPolarAngle = 0.25;
     controls.maxPolarAngle = 1.32;
     controls.minAzimuthAngle = -1.15;
@@ -110,12 +113,25 @@ export class BarScene {
     this.roof = buildRoof(scene, this.lowPower);
     this.cab = buildElevator(scene);
     this.#buildSun();
+    for (const s of SEATS) {
+      const pin = document.createElement('button');
+      pin.className = 'seat-pin';
+      pin.type = 'button';
+      pin.hidden = true;
+      pin.textContent = '＋';
+      pin.setAttribute('aria-label', `${s.bar + 1}번 바 ${s.order + 1}번 자리로 이동`);
+      pin.onclick = () => {
+        if (this.roof.seatMarkers.get(s.id).visible) this.onPickSeat?.(s.id);
+      };
+      container.appendChild(pin);
+      this.pins.set(s.id, pin);
+    }
     this.staff = [];
     this.host = null;
     // 캐릭터 모델이 준비되면 직원·호스트를 세우고, 그 사이 받은 손님 상태를 반영한다
     this.ready = loadCharacters()
       .then(() => {
-        this.staff = [this.#makeStaff(0), this.#makeStaff(1)];
+        this.staff = Array.from({ length: BAR_COUNT }, (_, i) => this.#makeStaff(i));
         this.host = createPerson({ gender: 'm', variant: 4, staff: true });
         const spot = this.roof.hostSpot;
         this.host.group.position.set(spot.x, 0, spot.z);
@@ -145,7 +161,8 @@ export class BarScene {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.22;
     pmrem.dispose();
-    this.scene.add(new THREE.HemisphereLight(0xa9b8ff, 0x2a1a10, 0.75));
+    this.ambient = new THREE.HemisphereLight(0xa9b8ff, 0x2a1a10, 0.75);
+    this.scene.add(this.ambient);
     const key = new THREE.DirectionalLight(0xffe6cf, 1.5);
     key.position.set(-5, 13, 9);
     key.target.position.set(0, 0, -2.5);
@@ -162,7 +179,11 @@ export class BarScene {
   /** 지금 무대에 필요한 것만 켠다 (조명 수를 줄여 휴대폰에서도 가볍게) */
   #setStage(stage) {
     this.stage = stage;
+    this.ambient.intensity = stage === 'roof' ? 1.35 : 0.75;
+    this.ambient.color.set(stage === 'roof' ? 0xffe1f4 : 0xa9b8ff);
+    this.ambient.groundColor.set(stage === 'roof' ? 0xad95c4 : 0x2a1a10);
     const street = stage === 'street';
+    this.city.roofGlow.visible = street;
     this.city.street.group.visible = street;
     for (const l of this.city.street.lights) l.visible = street;
     this.roof.group.visible = !street;
@@ -226,6 +247,7 @@ export class BarScene {
 
   /** 1층 골목 (입장 전). intro 면 빌딩 꼭대기를 올려다보다가 문으로 내려온다 */
   enterStreet(intro = true) {
+    this.follow = false;
     this.#setStage('street');
     this.#scripted(true);
     this.fast = 1;
@@ -254,7 +276,10 @@ export class BarScene {
     // 문이 열리면 안쪽 엘리베이터 문도 열리고, 내 분신이 걸어 들어간다
     this.#tween(0.5).then(() => this.#tween(0.9, (k) => s.setLiftOpen(ease(k))));
     if (this.preview) {
-      this.preview.path = [{ x: 0, z: s.zf + 0.2 }, { x: 0, z: s.hallZ - 1.3 }];
+      this.preview.path = [
+        { x: 0, z: s.zf + 0.2 },
+        { x: 0, z: s.hallZ - 1.3 },
+      ];
       this.preview.step = 0;
     }
     await open;
@@ -317,6 +342,8 @@ export class BarScene {
 
   /** 연출 없이 바로 루프탑으로 (새로고침으로 자리에 돌아온 경우 등) */
   showRoof(view) {
+    this.streetIntro = null;
+    this.follow = false;
     this.#setStage('roof');
     this.#dropPreview();
     this.fast = 1;
@@ -343,9 +370,8 @@ export class BarScene {
 
   // ===== 직원 =====
   #makeStaff(index) {
-    const person = createPerson(index === 0 ? { gender: 'm', variant: 3, staff: true } : { gender: 'f', variant: 4, staff: true });
-    const homeBar = index === 0 ? 0 : BAR_COUNT - 1;
-    person.group.position.set(barCenterX(homeBar), 0, GEO.corridorZ);
+    const person = createPerson({ gender: index % 2 ? 'f' : 'm', variant: index + 3, staff: true });
+    person.group.position.set(barCenterX(index), 0, GEO.frontZ + 0.45);
     this.roof.group.add(person.group);
     const tray = new THREE.Group();
     tray.add(mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.012, 16), M.metal, 0, 0, 0, false));
@@ -358,15 +384,27 @@ export class BarScene {
     tag.className = 'tag staff';
     tag.innerHTML = '<div class="bubble" hidden></div>';
     this.labelLayer.appendChild(tag);
-    return { ...person, tray, tag, bubbleEl: tag.firstChild, index, path: [], wait: 1 + index * 2, job: null, attend: null, phase: 'idle', heading: 0, step: 0 };
+    return {
+      ...person,
+      tray,
+      tag,
+      bubbleEl: tag.firstChild,
+      index,
+      path: [],
+      wait: 1 + index * 2,
+      job: null,
+      attend: null,
+      phase: 'idle',
+      heading: 0,
+      step: 0,
+    };
   }
 
   #staffIdleTarget(st) {
     // 자기 구역 근처의 통로를 어슬렁거림
-    const bars = st.index === 0 ? [0, 0, 1] : [2, 2, 1];
-    const b = bars[Math.floor(Math.random() * bars.length)];
-    if (Math.random() < 0.35) return { x: barCenterX(b) + (Math.random() - 0.5) * 3, z: GEO.corridorZ + 0.15 };
-    return { x: barCenterX(b) + (Math.random() - 0.5) * 0.5, z: GEO.frontZ + 0.6 + Math.random() * (LANE_END_Z - GEO.frontZ - 0.6) };
+    const b = st.index;
+    if (Math.random() < 0.18) return { x: barCenterX(b) + (Math.random() - 0.5) * 3, z: GEO.corridorZ + 0.15 };
+    return { x: barCenterX(b) + (Math.random() - 0.5) * 0.5, z: GEO.frontZ + 0.6 + Math.random() * 1.8 };
   }
 
   /** 경로를 따라 한 걸음. 도착해서 더 갈 곳이 없으면 false */
@@ -402,6 +440,7 @@ export class BarScene {
   #updateStaff(st, dt) {
     st.update(dt);
     if (!this.#stepAlong(st, dt, 3.0)) {
+      if (st.phase === 'idle') st.heading = 0;
       st.wait -= dt;
       if (st.wait <= 0) this.#staffNext(st);
     }
@@ -547,7 +586,8 @@ export class BarScene {
         av.slot = w.slot;
         if (w.seatId) {
           const s = SEAT_BY_ID.get(w.seatId);
-          av.drinkGroup.position.set(s.drinkX, TOP_Y, s.drinkZ);
+          av.drinkGroup.position.set(s.drinkX, DRINK_Y, s.drinkZ);
+          av.coaster.position.set(s.drinkX, TOP_Y + 0.004, s.drinkZ);
           av.drinkGroup.rotation.y = Math.atan2(s.face[0], s.face[1]);
           for (const o of this.orders) if (o.userId === id) o.seatId = w.seatId;
           // 이미 이 손님에게 가고 있던 직원도 새 자리로
@@ -596,7 +636,8 @@ export class BarScene {
         st.wait = 0.3;
       }
       av.tag.remove();
-      this.roof.group.remove(av.drinkGroup);
+      this.roof.group.remove(av.drinkGroup, av.coaster);
+      for (const drink of [...av.drinkGroup.children]) disposeGroup(av.drinkGroup, drink);
       av.selfRing.visible = false;
       // 인사하고 엘리베이터로 걸어 나간다
       setPose(av, 'stand');
@@ -614,7 +655,10 @@ export class BarScene {
     const person = createPerson({ gender: u.gender, variant: u.color });
     const drinkGroup = new THREE.Group();
     drinkGroup.visible = false;
-    const selfRing = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: '#ffb35c', transparent: true, opacity: 0.95, toneMapped: false, side: THREE.DoubleSide, depthWrite: false }));
+    const selfRing = new THREE.Mesh(
+      G.ring,
+      new THREE.MeshBasicMaterial({ color: '#ffb35c', transparent: true, opacity: 0.95, toneMapped: false, side: THREE.DoubleSide, depthWrite: false }),
+    );
     selfRing.rotation.x = -Math.PI / 2;
     selfRing.position.y = 0.025 / CHAR_SCALE;
     selfRing.scale.setScalar(1.25 / CHAR_SCALE);
@@ -622,7 +666,9 @@ export class BarScene {
     // 새로 온 손님은 엘리베이터에서 내린다
     person.group.position.set(NAV.elevator.x, 0, NAV.elevator.z);
     person.group.rotation.y = FACE_DOOR;
-    this.roof.group.add(person.group, drinkGroup);
+    const coaster = new THREE.Mesh(coasterShape, coasterMat);
+    coaster.visible = false;
+    this.roof.group.add(person.group, drinkGroup, coaster);
 
     const tag = document.createElement('div');
     tag.className = 'tag';
@@ -632,6 +678,7 @@ export class BarScene {
       ...person,
       id: u.id,
       drinkGroup,
+      coaster,
       selfRing,
       tag,
       nameEl: tag.querySelector('.name'),
@@ -673,6 +720,8 @@ export class BarScene {
     av.path = walkRoute({ x: av.group.position.x, z: av.group.position.z }, av.atSeat, target);
     av.atSeat = null;
     av.group.position.y = 0;
+    av.cheers = 0;
+    av.coaster.visible = false;
     av.drinkGroup.visible = false; // 잔은 자리에 앉으면 다시 보인다
     setPose(av, 'stand');
   }
@@ -684,6 +733,7 @@ export class BarScene {
     av.group.position.set(s.x, SIT_Y, s.z);
     av.heading = av.group.rotation.y = Math.atan2(s.face[0], s.face[1]);
     av.drinkGroup.visible = true;
+    av.coaster.visible = av.drinkGroup.children.length > 0;
     av.settle = 0;
     if (av.id === this.myId) this.onSelfSeated?.();
   }
@@ -693,6 +743,7 @@ export class BarScene {
     if (!av || av.orderedAt !== orderedAt) return;
     for (const old of [...av.drinkGroup.children]) disposeGroup(av.drinkGroup, old);
     av.drinkGroup.add(buildDrink(kind));
+    av.coaster.visible = !!av.atSeat;
     av.drinkPop = 0;
   }
 
@@ -710,7 +761,18 @@ export class BarScene {
 
   cheers(userId) {
     const av = this.avatars.get(userId);
-    if (av?.atSeat) av.cheers = 1.3;
+    if (!av?.atSeat) return;
+    av.cheers = 1.3;
+    av.partner = null;
+    // 서로 건배를 눌렀을 때만 두 잔을 중간에서 맞댄다.
+    for (const id of Object.values(neighborSeats(av.atSeat))) {
+      const peer = this.avatars.get(this.seatUser.get(id));
+      if (!peer?.atSeat || !peer.cheers || (peer.partner && peer.partner !== av.id)) continue;
+      peer.cheers = av.cheers;
+      peer.partner = av.id;
+      av.partner = peer.id;
+      break;
+    }
   }
 
   /** 입장 카드에서 고른 내 모습: 1층 골목과 엘리베이터에서 3인칭으로 보인다 */
@@ -771,6 +833,7 @@ export class BarScene {
   /** 자리 옮기기 모드: 앉을 수 있는 빈자리를 표시 */
   setMoveMode(gender) {
     this.moveMode = gender || null;
+    if (!gender) for (const pin of this.pins.values()) pin.hidden = true;
     this.#refreshMarkers();
   }
 
@@ -795,18 +858,31 @@ export class BarScene {
     let dir;
     let dist;
     if (view === 'overview') {
-      target = V(0, 0.9, -1.2);
-      dir = V(0, 0.68, 0.74);
-      dist = THREE.MathUtils.clamp(Math.max(11.1 / (t * aspect), 6.2 / t), 13, 40);
+      target = V(0, this.moveMode ? 0.8 : 1.49, -2.1);
+      dir = this.moveMode ? V(0, 0.76, 0.65) : V(0, 0.365, 0.931);
+      dist = THREE.MathUtils.clamp(Math.max(10.8 / (t * aspect), 5.3 / t), 14.6, 84);
     } else if (view === 'foyer') {
       target = V(15.2, 1.0, 5.4);
       dir = V(-0.1, 0.6, 0.8);
       dist = THREE.MathUtils.clamp(Math.max(4.9 / (t * aspect), 3.3 / t), 9, 26);
+    } else if (view.seatId && !this.moveMode) {
+      const seat = SEAT_BY_ID.get(view.seatId);
+      const adjacent = Object.values(neighborSeats(seat.id))
+        .filter(Boolean)
+        .map((id) => SEAT_BY_ID.get(id));
+      const group = [seat, ...adjacent];
+      target = V(0, 1.13, 0);
+      for (const s of group) {
+        target.x += s.x / group.length;
+        target.z += s.z / group.length;
+      }
+      dir = V((barCenterX(seat.bar) - seat.x) * 1.44, 4.29, 3.6);
+      dist = THREE.MathUtils.clamp(Math.max(5.65, 1.98 / (t * aspect)), 5.65, 17);
     } else {
-      const cx = barCenterX(view.bar);
-      target = V(cx, 1.0, -2.0);
-      dir = V((1 - view.bar) * 0.1, 0.66, 0.75);
-      dist = THREE.MathUtils.clamp(Math.max(2.9 / (t * aspect), 3.4 / t), 8, 22);
+      const compact = aspect < 1.1;
+      target = V(barCenterX(view.bar), compact && !this.moveMode ? 1.28 : 0.79, -1.75);
+      dir = compact && !this.moveMode ? V(0, 0.61, 0.7924) : V(0, 0.748, 0.664);
+      dist = THREE.MathUtils.clamp(Math.max(3.1 / (t * aspect), 9.9), 9.9, 26);
     }
     return { pos: target.clone().addScaledVector(dir.normalize(), dist), target };
   }
@@ -821,7 +897,7 @@ export class BarScene {
     this.view = view;
     if (this.script) return; // 연출이 끝나면 이 시점으로 넘어간다
     const v = this.#viewPose(view);
-    if (instant) {
+    if (instant || this.reduceMotion.matches) {
       this.camera.position.copy(v.pos);
       this.controls.target.copy(v.target);
       this.goal = null;
@@ -832,9 +908,10 @@ export class BarScene {
 
   /** 내 자리로. 걸어가는 동안은 카메라가 나를 따라가고, 앉으면 그 바를 비춘다 */
   focusSeat(seatId, instant = false) {
+    this.reveal = this.view === 'foyer' && !instant && !this.reduceMotion.matches;
     this.follow = !instant;
     this.followSeat = seatId;
-    if (instant) this.setView({ bar: SEAT_BY_ID.get(seatId).bar }, true);
+    if (instant) this.setView({ bar: SEAT_BY_ID.get(seatId).bar, seatId }, true);
   }
 
   #followMe() {
@@ -843,12 +920,19 @@ export class BarScene {
     if (me.atSeat && me.atSeat !== this.followSeat) return; // 아직 옛 자리에 앉아 있는 프레임
     if (me.atSeat) {
       this.follow = false;
-      this.setView({ bar: SEAT_BY_ID.get(me.atSeat).bar });
+      this.setView({ bar: SEAT_BY_ID.get(me.atSeat).bar, seatId: me.atSeat });
     } else if (me.group.position.x > NAV.wallX + 0.2) {
       if (this.view !== 'foyer') this.setView('foyer'); // 아직 로비: 문을 지날 때까지 로비를 비춘다
     } else {
-      this.view = { bar: SEAT_BY_ID.get(me.seatId).bar };
       if (this.script) return;
+      if (this.reveal) {
+        // 문을 지나면 전체를 먼저 보여 주고, 휴대폰에서는 배정된 바까지 바로 당긴다.
+        if (this.view === 'foyer') {
+          this.setView(this.size.w - this.inset >= 850 ? 'overview' : { bar: SEAT_BY_ID.get(me.seatId).bar });
+        }
+        return;
+      }
+      this.view = { bar: SEAT_BY_ID.get(me.seatId).bar };
       const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
       const aspect = (this.size.w - this.inset) / this.size.h;
       const target = V(me.group.position.x, 1.0, me.group.position.z - 1.2);
@@ -870,12 +954,40 @@ export class BarScene {
     this.renderer.setSize(w, h);
     const changed = force || Math.abs(this.camera.aspect - w / h) > 0.01;
     this.camera.aspect = w / h;
-    this.inset = w >= 860 && this.panel ? 430 : 0;
+    const split = matchMedia('(max-height: 540px) and (orientation: landscape)').matches && document.body.dataset.phase === 'seated';
+    this.inset = w >= 860 && this.panel && !split ? 430 : 0;
     if (this.inset) this.camera.setViewOffset(w, h, -this.inset / 2, 0, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.size = { w, h };
     if (changed && !this.script && this.view) this.setView(this.view, this.time < 0.5);
+  }
+
+  // 작은 화면의 전체 보기에서는 구역을 먼저 확대하고, 선택 버튼을 실제 의자에 연결한다.
+  #updatePins() {
+    const { w, h } = this.size;
+    const v = new THREE.Vector3();
+    const tip = new THREE.Vector3();
+    for (const s of SEATS) {
+      const pin = this.pins.get(s.id);
+      const marker = this.roof.seatMarkers.get(s.id);
+      const active = marker.visible && !this.script && this.stage === 'roof' && (this.view === 'overview' ? w - this.inset >= 850 : this.view.bar === s.bar);
+      if (!active) {
+        pin.hidden = true;
+        continue;
+      }
+      v.set(s.x - 0.41 * s.face[0], 1.36, s.z).project(this.camera);
+      const x = (w * (1 + v.x)) / 2,
+        y = (h * (1 - v.y)) / 2;
+      pin.hidden = v.z > 1 || x < this.inset + 16 || x > w - 16 || y < 65 || y > h - 62;
+      if (pin.hidden) continue;
+      tip.set(s.x, 0.82, s.z).project(this.camera);
+      const dx = ((tip.x - v.x) * w) / 2,
+        dy = ((v.y - tip.y) * h) / 2;
+      pin.style.transform = `translate(${x - 22}px,${y - 22}px)`;
+      pin.style.setProperty('--angle', Math.atan2(dy, dx) + 'rad');
+      pin.style.setProperty('--distance', Math.hypot(dx, dy) + 'px');
+    }
   }
 
   #bindPicking() {
@@ -891,9 +1003,9 @@ export class BarScene {
         // 자리 옮기기 중에는 누른 곳에서 가장 가까운 빛나는 빈자리를 고른다 (작은 화면에서도 누르기 쉽게)
         const v = new THREE.Vector3();
         let best = null;
-        let bestD = 44;
+        let bestD = 26;
         for (const [seatId, marker] of this.roof.seatMarkers) {
-          if (!marker.visible) continue;
+          if (!marker.visible || (this.view.bar !== undefined && SEAT_BY_ID.get(seatId).bar !== this.view.bar)) continue;
           v.set(marker.position.x, 0.5, marker.position.z).project(this.camera);
           const d = Math.hypot(r.left + (v.x * 0.5 + 0.5) * r.width - e.clientX, r.top + (-v.y * 0.5 + 0.5) * r.height - e.clientY);
           if (d < bestD) {
@@ -923,6 +1035,7 @@ export class BarScene {
         if (this.camera.position.distanceTo(this.goal.pos) < 0.02) this.goal = null;
       }
       this.controls.update();
+      this.camera.updateMatrixWorld();
       return;
     }
     const s = this.shot;
@@ -942,7 +1055,7 @@ export class BarScene {
     cam.position.copy(this.camPos);
     if (base) cam.position.add(base);
     // 손에 든 카메라처럼 아주 살짝 흔들림 (엘리베이터가 움직일 때는 조금 더)
-    const shake = this.riding ? 0.006 : 0.012;
+    const shake = this.reduceMotion.matches ? 0 : this.riding ? 0.006 : 0.012;
     cam.position.x += Math.sin(t * (this.riding ? 23 : 0.6)) * shake;
     cam.position.y += Math.sin(t * (this.riding ? 31 : 0.45) + 1) * shake * 0.6;
     const lookAt = base ? this.look.clone().add(base) : this.look;
@@ -984,8 +1097,8 @@ export class BarScene {
     this.labelLayer.classList.toggle('far', far);
     this.labelLayer.classList.toggle('compact', far && w < 600);
     const lobbyCam = this.script || this.view === 'foyer';
+    const neighbors = Object.values(neighborSeats(this.view.seatId));
     for (const av of this.avatars.values()) {
-      av.update(dt);
       if (av.atSeat) {
         // 자리에 앉아서: 숨쉬기, 말할 때 끄덕임
         av.settle = Math.min(1, av.settle + dt * 4);
@@ -993,7 +1106,14 @@ export class BarScene {
         av.talk = Math.max(0, av.talk - dt);
         const lively = av.talk > 0 || av.speaking ? 1 : 0;
         av.body.position.y = (Math.sin(t * 1.6 + av.seed) * 0.004 + lively * Math.abs(Math.sin(t * 9)) * 0.012) / CHAR_SCALE;
-        av.headTurn = Math.sin(t * 0.5 + av.seed) * 0.22;
+        const partner = av.cheers && this.avatars.get(av.partner);
+        const peer = partner || (av.id === this.myId ? this.avatars.get(this.focusUser) : av.id === this.focusUser ? this.avatars.get(this.myId) : null);
+        let turn = Math.sin(t * 0.5 + av.seed) * 0.22;
+        if (peer?.atSeat && Object.values(neighborSeats(av.atSeat)).includes(peer.atSeat)) {
+          const angle = Math.atan2(peer.group.position.x - av.group.position.x, peer.group.position.z - av.group.position.z) - av.heading;
+          turn = THREE.MathUtils.clamp(Math.atan2(Math.sin(angle), Math.cos(angle)), -0.62, 0.62);
+        }
+        av.headTurn = THREE.MathUtils.damp(av.headTurn, turn, 6, dt);
         av.headNod = lively * Math.sin(t * 9) * 0.08;
       } else {
         av.headTurn = Math.sin(t * 0.4 + av.seed) * (av.path.length ? 0.05 : 0.3);
@@ -1014,16 +1134,30 @@ export class BarScene {
       }
       if (av.cheers > 0 && av.atSeat) {
         av.cheers = Math.max(0, av.cheers - dt);
-        const k = Math.sin((1 - av.cheers / 1.3) * Math.PI);
+        const k = this.reduceMotion.matches ? 0 : Math.sin((1 - av.cheers / 1.3) * Math.PI);
         const s = SEAT_BY_ID.get(av.atSeat);
-        av.drinkGroup.position.set(s.drinkX - s.face[0] * k * 0.12, TOP_Y + k * 0.42, s.drinkZ - s.face[1] * k * 0.12);
+        const peer = this.avatars.get(av.partner);
+        const other = peer?.partner === av.id && peer.atSeat && peer.coaster.visible && SEAT_BY_ID.get(peer.atSeat);
+        let dx = -s.face[0] * 0.22,
+          dz = -s.face[1] * 0.22;
+        if (other) {
+          dx = other.drinkX - s.drinkX;
+          dz = other.drinkZ - s.drinkZ;
+          const scale = Math.max(0, 0.5 - 0.085 / Math.hypot(dx, dz));
+          dx *= scale;
+          dz *= scale;
+        }
+        av.drinkGroup.position.set(s.drinkX + dx * k, DRINK_Y + k * 0.45, s.drinkZ + dz * k);
         av.armRaise = k;
+        if (!av.cheers) av.partner = null;
       } else av.armRaise = 0;
+      av.update(dt);
 
       // 이름표 위치 (로비를 보는 동안에는 벽 너머 바 손님의 이름표를 숨긴다)
       v.set(av.group.position.x, TAG_Y, av.group.position.z).project(this.camera);
       const behindWall = lobbyCam && av.group.position.x < NAV.wallX;
-      const visible = !behindWall && v.z < 1 && Math.abs(v.x) < 1.15 && Math.abs(v.y) < 1.2;
+      const showName = !this.view.seatId || av.id === this.myId || (av.atSeat && neighbors.includes(av.atSeat)) || !av.bubbleEl.hidden;
+      const visible = showName && !this.moveMode && !behindWall && (lobbyCam || av.seatId) && v.z < 1 && Math.abs(v.x) < 1.15 && Math.abs(v.y) < 1.2;
       av.tag.style.display = visible ? '' : 'none';
       if (visible) {
         av.tag.style.transform = `translate(${((v.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px)`;
@@ -1039,7 +1173,16 @@ export class BarScene {
     const elapsed = (nowMs - this.lastFrame) / 1000;
     this.lastFrame = nowMs;
     this.#adaptQuality(elapsed);
-    const real = Math.min(elapsed, 0.1);
+    // 느린 GPU에서 한 프레임이 100ms를 넘어도 주문 기한과 보행 속도가 어긋나지 않도록 나눠 계산한다.
+    const duration = Math.min(elapsed, 1.5);
+    const steps = Math.max(1, Math.ceil(duration / 0.1));
+    for (let i = 0; i < steps; i++) this.#advance(duration / steps);
+    if (this.stage === 'roof') this.roof.garden.update(this.reduceMotion.matches ? 0 : this.time, this.quality, this.camera);
+    if (this.moveMode) this.#updatePins();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  #advance(real) {
     const dt = real * this.fast;
     const t = (this.time += real);
 
@@ -1052,9 +1195,7 @@ export class BarScene {
         tw.done();
       }
     }
-    this.#updateCamera(dt, elapsed, t);
-    // 내려다보는 각도에서는 머리 위 퍼걸러·틀이 바를 가리지 않게 투명해진다
-    this.roof.setCutaway(Math.acos(THREE.MathUtils.clamp(-this.camera.getWorldDirection(this.tmpDir).y, -1, 1)));
+    this.#updateCamera(dt, real, t);
 
     // 골목을 보는 동안에도 루프탑은 계속 돌아간다 (올라갔을 때 밀린 일이 한꺼번에 일어나지 않게)
     for (const st of this.staff) this.#updateStaff(st, real);
@@ -1087,6 +1228,5 @@ export class BarScene {
         m.scale.setScalar(1.15 + Math.sin(t * 4) * 0.1);
       }
     }
-    this.renderer.render(this.scene, this.camera);
   }
 }
