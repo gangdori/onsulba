@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { seeded, canvasTexture, mergeStatic } from './kit.js';
-import { SEATS, GEO, barCenterX } from '/shared/layout.js';
+import { SEATS, GEO, NAV, barCenterX } from '/shared/layout.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { gardenTheme, readSettings } from './garden-settings.js';
@@ -35,7 +35,7 @@ function drawSky(c, w, h, { sky, weather }) {
   c.fillRect(0, 0, w, h);
   for (let i = 0; i < 1400; i++) {
     const x = rnd() * w,
-      y = rnd() * 0.68 * h,
+      y = (0.015 + rnd() * 0.665) * h,
       r = 0.22 + 1.2 * rnd();
     circle(c, x, y, r, '#ffe8e9bb');
     if (i % 19 === 0) {
@@ -272,11 +272,36 @@ function weatherLayer(group, lowPower) {
   };
 }
 
+// 달과 아치가 겹치는 중앙은 평면으로 두고 양 끝은 난간을 따라 90도 감싼다.
+// 측면 좌석에서도 배경의 잘린 끝이나 옥상 실외기가 보이지 않도록 한다.
+function skylineGeometry() {
+  const half = 9;
+  const radius = 4;
+  const arc = Math.PI * radius / 2;
+  const right = half + arc + (NAV.foyer.z0 - 0.16 + 12 - radius);
+  const geometry = new T.PlaneGeometry(32 + right, 48, 116, 1);
+  geometry.translate((right - 32) / 2, 0, 0);
+  const { position, uv } = geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    // 상하단 바깥은 가장자리 색으로 채워 원래 야경의 크기와 높이를 유지한다.
+    uv.setXY(i, 0.5 + x / 64, 0.5 + position.getY(i) / 20);
+    const d = Math.abs(x) - half;
+    if (d <= 0) continue;
+    const angle = Math.min(d, arc) / radius;
+    const z = radius * (1 - Math.cos(angle)) + Math.max(0, d - arc);
+    position.setX(i, Math.sign(x) * (half + radius * Math.sin(angle)));
+    position.setZ(i, z);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 export function buildGarden(group, lowPower, fallback) {
   const flat = (map) => new T.MeshBasicMaterial({ map, toneMapped: false });
   const width = lowPower ? 2048 : 4096;
   const skyMap = canvasTexture(width, (width * 5) / 16, () => {});
-  const sky = new T.Mesh(new T.PlaneGeometry(64, 20), flat(skyMap));
+  const sky = new T.Mesh(skylineGeometry(), flat(skyMap));
   sky.position.set(0, 3.42, -12);
   const size = lowPower ? 1024 : 2048;
   const deck = new T.Mesh(

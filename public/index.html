@@ -79,6 +79,7 @@
         <div id="labels" aria-hidden="true"></div>
         <div id="hint" hidden></div>
         <nav id="gardenNav" hidden aria-label="루프탑 시점">
+          <span class="seat-key"><b>남성석</b><b>여성석</b></span>
           <button type="button" data-view="overview">전체</button>
           <button type="button" data-view="0">노을</button>
           <button type="button" data-view="1">달빛</button>
@@ -124,6 +125,7 @@
             <span class="crowd-count" id="crowdCount"></span>
           </div>
           <svg id="seatMap" viewBox="0 0 300 80" role="img" aria-label="바 3개의 좌석 현황"></svg>
+          <div class="seat-legend"><span class="seat-key"><b>남성석</b><b>여성석</b></span><span>테두리만 있으면 빈자리</span></div>
           <div class="crowd-foot">
             <p id="crowdNote">성별을 고르면 바로 앉을 수 있는지 알려 드려요.</p>
             <button type="button" class="link" id="peekBar">정원 둘러보기</button>
@@ -143,11 +145,11 @@
           <button class="primary" id="enterBtn" type="submit" disabled>성별을 선택해 주세요</button>
           <p class="wallet-line" id="walletLine"></p>
           <details id="custom">
-            <summary><i class="avatar-dot" id="sumDot"></i><span id="sumText"></span><em>바꾸기</em></summary>
+            <summary><i class="avatar-dot" id="sumDot"></i><span id="sumText"></span><em>닉네임·캐릭터 변경</em></summary>
           <label class="field">
-            <span>닉네임</span>
+            <span>닉네임 <small>최대 12자</small></span>
             <div class="nick">
-              <input id="nick" maxlength="12" placeholder="닉네임" enterkeyhint="done" />
+              <input id="nick" maxlength="24" placeholder="닉네임" enterkeyhint="done" />
               <button type="button" id="reroll" class="icon-btn" aria-label="닉네임 다시 뽑기">🎲</button>
             </div>
           </label>
@@ -171,6 +173,7 @@
         <div class="ratio" aria-hidden="true"><div class="ratio-m" id="ratioM"></div><div class="ratio-f" id="ratioF"></div></div>
         <div class="ratio-legend"><span>남 <b id="waitM">0</b>명</span><span>여 <b id="waitF">0</b>명</span></div>
         <p class="fine">차례가 되면 호스트가 문을 열어 줍니다. 이 화면을 켜 두세요.</p>
+        <button class="link" id="waitRename" type="button">닉네임 변경</button>
         <button class="secondary" id="cancelWait" type="button">대기 취소</button>
       </section>
 
@@ -185,6 +188,7 @@
       <section id="dock" hidden>
         <div id="stay" aria-live="off">
           <span class="stay-time"><span id="stayLabel">⏳ 남은 시간</span> <b id="timeLeft">00:00</b></span>
+          <button class="link" id="renameBtn" type="button">닉네임 변경</button>
           <span class="stay-coin">🪙 <b id="coins">–</b>코인</span>
         </div>
         <!-- 자리 배치 그대로: 왼쪽 손님 · 내가 앉은 바(모두) · 오른쪽 손님 -->
@@ -211,6 +215,23 @@
           <button type="button" id="moveBtn">💺 자리 옮기기</button>
         </div>
       </section>
+
+      <dialog id="renameDialog" aria-labelledby="renameTitle">
+        <form id="renameForm" autocomplete="off">
+          <h2 id="renameTitle">닉네임 변경</h2>
+          <p id="renameNote">이전 메시지에는 원래 이름이 남아요. 변경 후 30초 뒤에 다시 바꿀 수 있어요.</p>
+          <label for="renameInput">새 닉네임 <span id="renameCount"></span></label>
+          <div class="nick">
+            <input id="renameInput" maxlength="24" aria-describedby="renameNote renameError" enterkeyhint="done" autofocus />
+            <button type="button" id="renameRandom" class="icon-btn" aria-label="닉네임 다시 뽑기">🎲</button>
+          </div>
+          <p id="renameError" role="alert"></p>
+          <div class="rename-actions">
+            <button type="button" id="renameCancel" class="secondary">취소</button>
+            <button type="submit" class="primary" id="renameSave">변경하기</button>
+          </div>
+        </form>
+      </dialog>
 
       <!-- 손님을 눌렀을 때 -->
       <div id="profile" class="popcard" hidden>
@@ -255,7 +276,7 @@
       <div id="fade" aria-hidden="true"></div>
       <audio id="remoteAudio" autoplay playsinline></audio>
     </div>
-    <script src="/js/crowd.js"></script>
+    <script type="module" src="/js/crowd.js"></script>
     <script type="module" src="/js/main.js"></script>
   </body>
 </html>

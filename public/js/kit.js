@@ -62,7 +62,7 @@ export const M = {
   brass: std('#c79a55', { roughness: 0.32, metalness: 0.8 }),
   glass: new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: 0.26, roughness: 0.08, depthWrite: false }),
   pane: new THREE.MeshStandardMaterial({ color: '#9fc4e8', transparent: true, opacity: 0.1, roughness: 0.05, metalness: 0.3, depthWrite: false, side: THREE.DoubleSide }),
-  cushion: { m: std('#3f628f', { roughness: 0.6 }), f: std('#b4566c', { roughness: 0.6 }) },
+  cushion: { m: std('#519fff', { roughness: 0.6 }), f: std('#ff74a6', { roughness: 0.6 }) },
   staffShirt: std('#aeaaa2'),
   apron: std('#191a1f'),
 };

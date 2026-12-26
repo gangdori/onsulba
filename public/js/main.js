@@ -1,5 +1,6 @@
 // 스타베리 온술바 클라이언트: 입장 → (성비 대기) → 착석 → 옆자리와 채팅/통화
 import { SEATS, SEAT_BY_ID, neighborSeats, DRINKS, MENU_SECTIONS, WALLET, AVATAR_COLORS, CHARACTER_NAMES } from '/shared/layout.js';
+import { cleanNickname, nicknameError, NICK_LIMIT } from '/shared/nickname.js';
 import { ZONES, OPTIONS, saveSettings } from './garden-settings.js';
 import { BarScene } from './scene.js';
 import { Net } from './net.js';
@@ -61,7 +62,7 @@ function loadProfile() {
 }
 const saveProfile = () => {
   try {
-    localStorage.setItem('onsulba.profile', JSON.stringify(state.profile));
+    localStorage.setItem('onsulba.profile', JSON.stringify({ name: state.profile.name, gender: state.profile.gender, color: state.profile.color }));
   } catch {
     /* 시크릿 모드 등 */
   }
@@ -90,6 +91,7 @@ function hint(text) {
 
 // ---------- 화면 전환 ----------
 function setPhase(phase) {
+  if (phase !== state.phase) renameDialog.close();
   state.phase = phase;
   document.body.dataset.phase = phase;
   $('entry').hidden = phase !== 'street';
@@ -132,7 +134,7 @@ function toggleOptions(on) {
 }
 function markView(view) {
   state.view = view;
-  for (const button of $('gardenNav').children) {
+  for (const button of $('gardenNav').querySelectorAll('button')) {
     button.setAttribute('aria-pressed', button.dataset.view === String(view));
   }
 }
@@ -145,7 +147,7 @@ function setView(view) {
   scene.follow = false;
   scene.setView(view === 'bar' ? { bar: seat.bar, seatId: seat.id } : view === 'overview' ? view : { bar: Number(view) });
 }
-for (const button of $('gardenNav').children) button.onclick = () => setView(button.dataset.view);
+for (const button of $('gardenNav').querySelectorAll('button')) button.onclick = () => setView(button.dataset.view);
 $('gardenBtn').onclick = () => toggleOptions($('gardenOptions').hidden);
 $('gardenClose').onclick = () => {
   toggleOptions(false);
@@ -264,8 +266,14 @@ function buildEntry() {
     e.preventDefault();
     if (!state.profile.gender) return;
     unlockAudio();
-    state.profile.name = $('nick').value.trim() || randomNick();
-    saveProfile();
+    const name = cleanNickname($('nick').value) || randomNick();
+    const error = nicknameError(name);
+    if (error) {
+      $('custom').open = true;
+      $('nick').focus();
+      return toast(error);
+    }
+    state.profile.name = name;
     goUp();
   };
   $('skipRide').onclick = () => scene.skipRide();
@@ -399,10 +407,74 @@ function join() {
   net.send({ type: 'join', ...state.profile });
 }
 
+// 닉네임은 서버에서 확정된 값만 다음 입장에 사용한다.
+function applyProfile({ name, gender, color }) {
+  state.profile = { name, gender, color };
+  $('nick').value = name;
+  saveProfile();
+}
+
+const renameDialog = $('renameDialog');
+const renameInput = $('renameInput');
+let renaming = false;
+function renderRename(error = '') {
+  const name = cleanNickname(renameInput.value);
+  $('renameCount').textContent = `${[...name].length} / ${NICK_LIMIT}`;
+  const invalid = nicknameError(name);
+  $('renameError').textContent = error || invalid;
+  $('renameSave').disabled = renaming || !!invalid || name === state.profile.name;
+  $('renameSave').textContent = renaming ? '변경 중…' : '변경하기';
+  renameInput.readOnly = renaming;
+  $('renameRandom').disabled = $('renameCancel').disabled = renaming;
+}
+function openRename() {
+  if (!net.connected) return toast('연결이 복구된 뒤에 변경해 주세요.');
+  closeProfile();
+  renameInput.value = state.profile.name;
+  renderRename();
+  renameDialog.showModal();
+  renameInput.select();
+}
+$('waitRename').onclick = $('renameBtn').onclick = openRename;
+$('renameCancel').onclick = () => renameDialog.close();
+renameDialog.oncancel = (event) => {
+  if (renaming) event.preventDefault();
+};
+renameInput.oninput = () => renderRename();
+$('renameRandom').onclick = () => {
+  renameInput.value = randomNick();
+  renderRename();
+  renameInput.focus();
+};
+$('renameForm').onsubmit = (event) => {
+  event.preventDefault();
+  if ($('renameSave').disabled || renaming) return;
+  if (!net.connected) return renderRename('연결이 복구된 뒤에 변경해 주세요.');
+  renaming = true;
+  renderRename();
+  net.send({ type: 'rename', name: cleanNickname(renameInput.value) });
+};
+net.on('renameResult', ({ name, error }) => {
+  renaming = false;
+  if (error) {
+    if (!renameDialog.open) return toast(error);
+    renderRename(error);
+    renameInput.focus();
+    return;
+  }
+  applyProfile({ ...state.profile, name });
+  renameDialog.close();
+  toast(`닉네임을 ‘${name}’으로 변경했어요.`);
+});
+
 // ---------- 서버 이벤트 ----------
 let offlineTimer;
 net.on('status', ({ connected, replaced }) => {
   clearTimeout(offlineTimer);
+  if (!connected) {
+    renaming = false;
+    renameDialog.close();
+  }
   if (connected) $('offline').hidden = true;
   else if (replaced) {
     $('offline').textContent = '다른 탭에서 접속해 이 탭의 연결이 종료됐어요.';
@@ -417,8 +489,8 @@ net.on('status', ({ connected, replaced }) => {
 net.on('welcome', (m) => {
   state.myId = m.id;
   voice.iceServers = m.iceServers || [];
+  if (m.status !== 'lobby' && m.profile) applyProfile(m.profile);
   if (m.status === 'seated') {
-    if (m.profile) state.profile = m.profile;
     onSeated(m.seatId, { silent: true });
   } else if (m.status === 'waiting') {
     // 대기 중에 새로고침: 바로 문 앞 줄로
@@ -434,11 +506,15 @@ net.on('welcome', (m) => {
 
 net.on('seated', (m) => {
   state.joinPending = false;
-  if (m.profile) state.profile = m.profile;
+  const renamed = m.profile && m.profile.name !== state.profile.name;
+  if (m.profile) applyProfile(m.profile);
   onSeated(m.seatId, m);
+  if (renamed) toast(`같은 이름이 있어 ‘${m.profile.name}’으로 입장했어요.`);
 });
 
-net.on('waiting', () => {
+net.on('waiting', (m) => {
+  if (m.profile && m.profile.name !== state.profile.name) toast(`같은 이름이 있어 ‘${m.profile.name}’으로 입장했어요.`);
+  if (m.profile) applyProfile(m.profile);
   state.joinPending = false;
   setPhase('waiting');
   scene.setView('foyer');
@@ -490,6 +566,7 @@ net.on('error', (m) => {
 });
 
 net.on('state', (m) => {
+  const previous = state.byId;
   state.users = m.users;
   state.byId = new Map(m.users.map((u) => [u.id, u]));
   crowd?.fromState(m);
@@ -500,7 +577,20 @@ net.on('state', (m) => {
   $('waitStat').hidden = waiting === 0;
   $('countWait').textContent = waiting;
   scene.setUsers(m.users, m.queue || [], state.myId, m.now);
-  if (state.phase === 'seated') refreshNeighbors();
+  if (state.phase === 'seated') {
+    refreshNeighbors();
+    const bar = SEAT_BY_ID.get(state.mySeat).bar;
+    for (const user of state.users) {
+      const old = previous.get(user.id);
+      if (!old || old.name === user.name || old.seatId !== user.seatId || SEAT_BY_ID.get(user.seatId).bar !== bar) continue;
+      const notice = { system: true, text: `${old.name} 님이 닉네임을 ‘${user.name}’으로 변경했어요.` };
+      pushLog('bar', notice);
+      for (const peer of Object.values(state.neighbors)) {
+        if (peer && (peer.id === user.id || user.id === state.myId) && (state.logs.has(peer.id) || tabKey() === peer.id)) pushLog(peer.id, notice);
+      }
+      if (voice.peerId === user.id) updateCallName(voice.state, user.id);
+    }
+  }
   if (!$('profile').hidden) renderProfile();
 });
 
@@ -784,7 +874,7 @@ function setMoveMode(on) {
   scene.setMoveMode(on ? state.profile.gender : null);
   $('moveBtn').classList.toggle('on', on);
   $('moveBtn').textContent = on ? '✕ 옮기기 취소' : '💺 자리 옮기기';
-  hint(on ? '구역을 고른 뒤 ＋를 누르면 이동해요' : '');
+  hint(on ? `${state.profile.gender === 'm' ? '파란색 남성석' : '분홍색 여성석'}의 ＋를 누르면 이동해요` : '');
   if (on) {
     closeProfile();
     setView(String(SEAT_BY_ID.get(state.mySeat).bar));
@@ -825,7 +915,7 @@ function renderProfile() {
     const seat = SEAT_BY_ID.get(profileTarget.seatId);
     if (state.byId.size && state.users.some((u) => u.seatId === seat.id)) return closeProfile();
     $('pfDot').style.background = 'transparent';
-    $('pfName').textContent = `${ZONES[seat.bar]} 바 빈자리`;
+    $('pfName').textContent = `${ZONES[seat.bar]} 바 · ${GENDER[seat.gender]}석`;
     if (seat.gender === state.profile.gender) {
       $('pfMeta').textContent = '여기로 옮겨 앉을 수 있어요';
       add('여기로 옮기기', 'primary', () => {
@@ -847,7 +937,7 @@ function renderProfile() {
   const meta = [GENDER[u.gender], drinkOf(u.drink)?.label || '주문 전', `${ZONES[seat.bar]} 바`];
   if (u.busy) meta.push('통화 중');
   $('pfMeta').textContent = meta.join(' · ');
-  if (u.id === state.myId) return;
+  if (u.id === state.myId) return add('닉네임 변경', 'primary', openRename);
 
   const side = state.neighbors.left?.id === u.id ? 'left' : state.neighbors.right?.id === u.id ? 'right' : null;
   if (side) {
@@ -952,11 +1042,20 @@ const END_REASON = {
   disconnected: '연결이 끊겨 통화가 끝났어요.',
 };
 
+function updateCallName(vs, peerId) {
+  if (vs === 'ringing') $('incTitle').textContent = `${nameOf(peerId)} 님이 통화를 걸었어요`;
+  if (vs === 'calling') $('callStatus').title = `${nameOf(peerId)} 님에게 거는 중`;
+  if (vs === 'connecting') $('callStatus').title = `${nameOf(peerId)} 님과 연결 중`;
+  if (vs === 'active') $('callStatus').title = `${nameOf(peerId)} 님과 통화 중 · 누르면 음소거`;
+}
+
 voice.addEventListener('change', (e) => {
   const { state: vs, peerId, reason, message, lastPeer } = e.detail;
   const wasActive = $('callPill').dataset.state === 'active';
   clearInterval(ringTimer);
   clearInterval(callClock);
+  if (vs === 'ringing') renameDialog.close();
+  updateCallName(vs, peerId);
   $('incoming').hidden = vs !== 'ringing';
   // 통화 버튼 자리(입력창 왼쪽)에 내 통화 상태를 보여 준다
   const pill = $('callPill');
@@ -970,20 +1069,16 @@ voice.addEventListener('change', (e) => {
 
   if (vs === 'ringing') {
     if (state.blocked.has(peerId)) return voice.decline();
-    $('incTitle').textContent = `${nameOf(peerId)} 님이 통화를 걸었어요`;
     if (document.body.classList.contains('photo')) setPhoto(false);
     sfx.ring();
     navigator.vibrate?.([200, 100, 200]);
     ringTimer = setInterval(() => sfx.ring(), 2600);
   } else if (vs === 'calling') {
     $('callText').textContent = '거는 중…';
-    $('callStatus').title = `${nameOf(peerId)} 님에게 거는 중`;
   } else if (vs === 'connecting') {
     $('callText').textContent = '연결 중…';
-    $('callStatus').title = `${nameOf(peerId)} 님과 연결 중`;
   } else if (vs === 'active') {
     if (!wasActive) toast(`${nameOf(peerId)} 님과 통화가 연결됐어요`);
-    $('callStatus').title = `${nameOf(peerId)} 님과 통화 중 · 누르면 음소거`;
     const tick = () => {
       const s = Math.floor((Date.now() - voice.startedAt) / 1000);
       const time = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;

@@ -674,3 +674,82 @@ test('소유 확인 코드가 없으면 메타태그 없이, 기본 대표 주�
   assert.equal(manifest.name, '스타베리 온술바');
   await s.close();
 });
+
+test('닉네임 변경은 좌석·주문·지갑·통화·대화 상대를 유지하고 재접속에 반영된다', async () => {
+  const app = await boot();
+  try {
+    const a = await enter(app.url, 'm', '여름');
+    const { seatId } = await a.type('seated');
+    const b = await enter(app.url, 'f', '소나기');
+    await b.type('seated');
+    a.send({ type: 'order', drink: 'mojito' });
+    const wallet = await a.next((m) => m.type === 'wallet' && m.stayUntil > 0);
+    b.send({ type: 'call', action: 'invite', to: a.me.id });
+    await a.type('call');
+    a.send({ type: 'call', action: 'accept', to: b.me.id });
+    await b.next((m) => m.type === 'call' && m.action === 'accept');
+    a.send({ type: 'rename', name: '  봄날\n  달빛 ', gender: 'f', color: 5 });
+    assert.equal((await a.type('renameResult')).name, '봄날 달빛');
+    const state = await b.next((m) => m.type === 'state' && m.users.some((u) => u.name === '봄날 달빛'));
+    const user = state.users.find((u) => u.name === '봄날 달빛');
+    assert.equal(user.id, a.me.id);
+    assert.equal(user.seatId, seatId);
+    assert.equal(user.gender, 'm');
+    assert.equal(user.color, 1);
+    assert.equal(user.drink, 'mojito');
+    assert.ok(user.busy);
+    a.send({ type: 'chat', scope: 'dm', to: b.me.id, text: '반가워요' });
+    const chat = await b.type('chat');
+    assert.equal(chat.from, a.me.id);
+    assert.equal(chat.name, '봄날 달빛');
+    const c = connect(app.url, a.session);
+    const restored = await c.ready;
+    assert.equal(restored.profile.name, '봄날 달빛');
+    assert.equal(restored.seatId, seatId);
+    assert.equal(restored.callPeer, b.me.id);
+    const after = await c.type('wallet');
+    assert.equal(after.balance, wallet.balance);
+    assert.equal(after.stayUntil, wallet.stayUntil);
+  } finally {
+    await app.close();
+  }
+});
+
+test('대기 중 이름 중복·길이·빈칸과 변경 간격을 검사하고 원래 순번으로 입장한다', async () => {
+  let now = Date.now();
+  const app = await boot({ maxGap: 1, now: () => now });
+  try {
+    const a = await enter(app.url, 'm', '달빛');
+    await a.type('seated');
+    const b = connect(app.url);
+    const { id } = await b.ready;
+    const rename = async (name) => {
+      b.send({ type: 'rename', name });
+      return b.type('renameResult');
+    };
+    assert.ok((await rename('로비')).error);
+    b.send({ type: 'join', gender: 'm', name: '달빛' });
+    assert.equal((await b.type('waiting')).profile.name, '달빛2');
+    const c = await enter(app.url, 'm', '세번째');
+    await c.type('waiting');
+    for (const bad of [null, ' \u200B ', 'ㅤ', '별'.repeat(13), '달빛'.normalize('NFD')]) {
+      assert.ok((await rename(bad)).error);
+    }
+    assert.equal((await rename('🌙'.repeat(12))).name, '🌙'.repeat(12));
+    assert.match((await rename('초승달')).error, /30초/);
+    now += 30000;
+    assert.equal((await rename('초승달')).name, '초승달');
+    const state = await a.next((m) => m.type === 'state' && m.queue[0]?.name === '초승달');
+    assert.equal(state.queue[0].id, id);
+    const reconnected = connect(app.url, b.session);
+    const welcome = await reconnected.ready;
+    assert.equal(welcome.status, 'waiting');
+    assert.equal(welcome.profile.name, '초승달');
+    assert.equal((await reconnected.type('queue')).position, 1);
+    const f = await enter(app.url, 'f', '바다');
+    await f.type('seated');
+    assert.ok((await reconnected.type('seated')).seatId);
+  } finally {
+    await app.close();
+  }
+});

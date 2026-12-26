@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer } from 'ws';
+import { cleanNickname, nicknameError, NICK_LIMIT } from '../shared/nickname.js';
 import { Bar } from './bar.js';
 import { createStore } from './store.js';
 import { createIceProvider } from './turn.js';
@@ -397,7 +398,44 @@ export function createApp(options = {}) {
     return true;
   }
 
+  // 같은 층에서 대기 중이거나 착석한 손님끼리만 닉네임을 구분한다.
+  function nameTaken(client, name) {
+    const key = name.toLowerCase();
+    for (const c of byId.values()) {
+      if (c !== client && c.status !== 'lobby' && c.profile.name.toLowerCase() === key) return true;
+    }
+    return false;
+  }
+
+  function entryName(client, input) {
+    const name = [...cleanNickname(input)].slice(0, NICK_LIMIT).join('').trimEnd();
+    const base = nicknameError(name) ? randomNick() : name;
+    let candidate = base;
+    for (let i = 2; nameTaken(client, candidate); i++) {
+      const suffix = String(i);
+      candidate = [...base].slice(0, NICK_LIMIT - suffix.length).join('').trimEnd() + suffix;
+    }
+    return candidate;
+  }
+
   const handlers = {
+    rename(client, msg) {
+      const reject = (error) => send(client, { type: 'renameResult', error });
+      if (client.status === 'lobby') return reject('입장 후에 변경할 수 있어요.');
+      const name = cleanNickname(msg.name);
+      const error = nicknameError(name);
+      if (error) return reject(error);
+      if (name === client.profile.name) return reject('지금과 다른 닉네임을 입력해 주세요.');
+      const remaining = (client.renameAfter ?? 0) - now();
+      if (remaining > 0) return reject(`${Math.ceil(remaining / 1000)}초 뒤에 다시 변경할 수 있어요.`);
+      if (!allow(client)) return reject('잠시 뒤에 다시 시도해 주세요.');
+      if (nameTaken(client, name)) return reject('이미 사용 중인 닉네임이에요. 다른 이름을 골라 주세요.');
+      client.profile.name = name;
+      client.renameAfter = now() + 30000;
+      send(client, { type: 'renameResult', name });
+      broadcastState();
+    },
+
     join(client, msg) {
       const gender = msg.gender === 'm' || msg.gender === 'f' ? msg.gender : null;
       if (!gender) return fail(client, 'bad_request', '성별을 선택해 주세요.');
@@ -419,7 +457,7 @@ export function createApp(options = {}) {
       }
       leaveBar(client, 'left');
       client.profile = {
-        name: cleanText(msg.name, 12) || randomNick(),
+        name: entryName(client, msg.name),
         gender,
         drink: null, // 자리에 앉은 뒤 직원에게 주문한다
         color: Number.isInteger(msg.color) && msg.color >= 0 && msg.color < AVATAR_COLORS.length ? msg.color : 0,

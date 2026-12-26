@@ -99,6 +99,7 @@ function buildSeats(g, fallback) {
     fallback.add(stool);
 
     const marker = new THREE.Mesh(G.ring, markerMat.clone());
+    marker.material.color.set(s.gender === 'm' ? '#79aefc' : '#ff94b4');
     marker.rotation.x = -Math.PI / 2;
     marker.position.set(s.x, 0.02, s.z);
     marker.visible = false;

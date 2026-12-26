@@ -1,4 +1,5 @@
-// 첫 화면 혼잡도: 3D 를 기다리지 않고 바로 그린다 (일반 스크립트, 모듈보다 먼저 실행)
+// 3D 모듈을 기다리지 않고 서버와 동일한 배치로 좌석을 그린다.
+import { SEAT_BY_ID } from '/shared/layout.js';
 (function () {
   var NS = 'http://www.w3.org/2000/svg';
   var COLORS = { m: '#79aefc', f: '#ff94b4' };
@@ -29,8 +30,16 @@
       make('text', { x: ox + 32, y: 35, fill:'#f8e6cf', 'text-anchor':'middle', 'font-size':11 }).textContent = ['노을','달빛','새벽'][b];
       for (var o = 0; o < 8; o++) {
         var p = spot(o);
-        var g = status.seats && status.seats[b + '-' + o];
-        make('circle', { cx: ox + p[0], cy: p[1], r: 5.2, fill: g ? COLORS[g] : 'none', stroke: g ? 'none' : 'rgba(255,255,255,0.28)', 'stroke-width': 1.3 });
+        const seat = SEAT_BY_ID.get(b + '-' + o);
+        const occupied = !!status.seats?.[seat.id];
+        const color = COLORS[seat.gender];
+        const dot = make('rect', {
+          x: ox + p[0] - 5, y: p[1] - 5, width: 10, height: 10, rx: seat.gender === 'm' ? 2 : 5,
+          fill: occupied ? color : 'none', stroke: color, 'stroke-width': 1.8,
+        });
+        const title = document.createElementNS(NS, 'title');
+        title.textContent = `${o + 1}번 ${seat.gender === 'm' ? '남성석' : '여성석'} · ${occupied ? '착석' : '빈자리'}`;
+        dot.appendChild(title);
       }
     }
   }
@@ -50,6 +59,8 @@
     var elsewhere = s.elsewhere && s.elsewhere.guests > 0 ? ' · 다른 층에 ' + s.elsewhere.guests + '명' : '';
     document.getElementById('crowdCount').textContent = '지금 ' + total + '명 · 빈자리 ' + (cap - total) + (wait ? ' · 대기 ' + wait + '명' : '') + elsewhere;
     draw(s);
+    document.getElementById('seatMap').setAttribute('aria-label',
+      `남성석 ${cap / 2 - s.counts.m}자리, 여성석 ${cap / 2 - s.counts.f}자리 비어 있음`);
 
     var note = document.getElementById('crowdNote');
     var label = { m: '남성', f: '여성' };

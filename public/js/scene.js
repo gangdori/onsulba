@@ -1,4 +1,5 @@
 // 3D 연출 총괄: 골목 → 엘리베이터 → 루프탑 로비 → 바. 카메라, 손님(걷기/앉기), 직원, 이름표를 움직인다.
+import { cameraLimits } from './camera-limits.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { THREE, hash, ease, clamp01, G, M, TOP_Y, mesh, buildDrink } from './kit.js';
@@ -98,13 +99,8 @@ export class BarScene {
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.enablePan = false;
-    controls.minDistance = 4;
-    controls.maxDistance = 85;
-    controls.minPolarAngle = 0.25;
-    controls.maxPolarAngle = 1.32;
-    controls.minAzimuthAngle = -1.15;
-    controls.maxAzimuthAngle = 1.15;
     controls.addEventListener('start', () => {
+      if (this.follow) Object.assign(controls, this.#viewPose(this.view).limits);
       this.goal = null;
       this.follow = false; // 손님이 직접 시점을 잡으면 따라가기를 멈춘다
     });
@@ -119,7 +115,8 @@ export class BarScene {
       pin.type = 'button';
       pin.hidden = true;
       pin.textContent = '＋';
-      pin.setAttribute('aria-label', `${s.bar + 1}번 바 ${s.order + 1}번 자리로 이동`);
+      pin.dataset.seatGender = s.gender;
+      pin.setAttribute('aria-label', `${s.bar + 1}번 바 ${s.order + 1}번 ${s.gender === 'm' ? '남성석' : '여성석'}으로 이동`);
       pin.onclick = () => {
         if (this.roof.seatMarkers.get(s.id).visible) this.onPickSeat?.(s.id);
       };
@@ -884,7 +881,9 @@ export class BarScene {
       dir = compact && !this.moveMode ? V(0, 0.61, 0.7924) : V(0, 0.748, 0.664);
       dist = THREE.MathUtils.clamp(Math.max(3.1 / (t * aspect), 9.9), 9.9, 26);
     }
-    return { pos: target.clone().addScaledVector(dir.normalize(), dist), target };
+    const { phi, theta } = new THREE.Spherical().setFromVector3(dir);
+    const limits = cameraLimits(this.moveMode && view.seatId ? { bar: view.bar } : view, dist, phi, theta);
+    return { pos: target.clone().addScaledVector(dir.normalize(), dist), target, limits };
   }
 
   /** 손님이 돌려 놓은 시점을 지금 보던 자리로 되돌린다 */
@@ -897,6 +896,7 @@ export class BarScene {
     this.view = view;
     if (this.script) return; // 연출이 끝나면 이 시점으로 넘어간다
     const v = this.#viewPose(view);
+    Object.assign(this.controls, v.limits);
     if (instant || this.reduceMotion.matches) {
       this.camera.position.copy(v.pos);
       this.controls.target.copy(v.target);
@@ -1032,9 +1032,11 @@ export class BarScene {
         const k = 1 - Math.exp(-Math.min(elapsed, 0.5) * 3.2);
         this.camera.position.lerp(this.goal.pos, k);
         this.controls.target.lerp(this.goal.target, k);
-        if (this.camera.position.distanceTo(this.goal.pos) < 0.02) this.goal = null;
+        if (this.camera.position.distanceTo(this.goal.pos) < 0.02 && this.controls.target.distanceTo(this.goal.target) < 0.02) this.goal = null;
       }
-      this.controls.update();
+      // 시점 전환과 걷기 연출 도중에는 도착 시점의 거리 제한으로 카메라가 튀지 않게 한다.
+      if (this.goal || this.follow) this.camera.lookAt(this.controls.target);
+      else this.controls.update();
       this.camera.updateMatrixWorld();
       return;
     }

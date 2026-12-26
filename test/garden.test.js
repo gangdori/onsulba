@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Vector3 } from 'three';
+import { cameraLimits } from '../public/js/camera-limits.js';
 import { gardenTheme, ZONES } from '../public/js/garden-settings.js';
 import { GEO, SEATS, BAR_COUNT } from '../shared/layout.js';
 
@@ -43,16 +44,45 @@ test('실제 웹 모델을 압축 해제하면 24개 좌면과 상판 높이가 
     .parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
   scene.updateMatrixWorld();
   const positions = [];
+  const colors = [];
   scene.traverse((o) => {
     if (!o.isMesh) return;
     const attr = o.geometry.attributes.position;
-    for (let i = 0; i < attr.count; i++) positions.push(new Vector3().fromBufferAttribute(attr, i).applyMatrix4(o.matrixWorld));
+    const color = o.geometry.attributes.color;
+    for (let i = 0; i < attr.count; i++) {
+      positions.push(new Vector3().fromBufferAttribute(attr, i).applyMatrix4(o.matrixWorld));
+      colors.push(color && color.getZ(i) - color.getX(i));
+    }
   });
+  const indices = positions.map((_, i) => i);
   for (const seat of SEATS) {
-    const edge = positions.filter(
-      (v) => Math.abs(v.y - GEO.seatHeight) < 0.001 && Math.abs(Math.hypot(v.x - seat.x, v.z - seat.z) - 0.222) < 0.002,
+    const edge = indices.filter(
+      (i) => {
+        const v = positions[i];
+        return Math.abs(v.y - GEO.seatHeight) < 0.001 && Math.abs(Math.hypot(v.x - seat.x, v.z - seat.z) - 0.222) < 0.002;
+      },
     );
     assert.ok(edge.length >= 16, seat.id);
+    assert.ok(edge.every((i) => seat.gender === 'm' ? colors[i] > 0.25 : colors[i] < -0.25), seat.id);
   }
   assert.ok(positions.some((v) => Math.abs(v.y - GEO.counterHeight - 0.07) < 0.001));
+});
+
+test('화면 비율별 기본 구도를 유지하고 전체·로비·바·좌석 확대와 회전을 제한한다', () => {
+  for (const [view, distance, polar, azimuth] of [
+    ['overview', 14.6, 1.2, 0],
+    ['overview', 84, 1.2, 0],
+    ['foyer', 9, 0.93, -0.12],
+    [{ bar: 2 }, 26, 0.91, 0],
+    [{ bar: 1, seatId: '1-0' }, 5.65, 0.81, 0.64],
+    [{ bar: 1, seatId: '1-7' }, 17, 0.81, -0.64],
+  ]) {
+    const c = cameraLimits(view, distance, polar, azimuth);
+    assert.ok(c.minDistance < distance && distance < c.maxDistance);
+    assert.ok(c.minDistance >= distance * (view.seatId ? 0.85 : 0.7));
+    assert.ok(c.maxDistance <= Math.min(85, distance * 1.35));
+    assert.ok(c.minAzimuthAngle < azimuth && azimuth < c.maxAzimuthAngle);
+    assert.ok(c.maxAzimuthAngle - c.minAzimuthAngle < 1);
+    assert.ok(c.minPolarAngle < polar && polar < c.maxPolarAngle && c.maxPolarAngle <= 1.25);
+  }
 });

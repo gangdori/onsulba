@@ -932,7 +932,8 @@ input:disabled {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
+  flex-wrap: wrap;
   margin-top: 10px;
   padding: 7px 12px;
   border-radius: 12px;
@@ -1685,7 +1686,11 @@ input:disabled {
   font-size: 20px;
   font-weight: 800;
   color: #342236;
-  background: radial-gradient(circle, #fff1c5 45%, #ffa25755 46%, #ffa25733 57%, transparent 59%);
+  --seat: var(--male);
+  background: radial-gradient(circle, var(--seat) 44%, #fff 45% 48%, #21152aaa 49% 56%, transparent 58%);
+}
+.seat-pin[data-seat-gender='f'] {
+  --seat: var(--female);
 }
 .seat-pin::before {
   content: '';
@@ -1697,10 +1702,10 @@ input:disabled {
   transform: rotate(var(--angle));
   width: var(--distance);
   height: 1px;
-  background: #ffdd95;
+  background: var(--seat);
 }
 .seat-pin:hover {
-  background: radial-gradient(circle, #ffcf8b 56%, transparent 58%);
+  filter: brightness(1.17);
 }
 .photo #topbar {
   background: none;
@@ -1798,4 +1803,100 @@ input:disabled {
   #hint {
     bottom: 45px;
   }
+}
+
+
+.seat-legend, .seat-key, .seat-key b {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+.seat-legend {
+  justify-content: space-between;
+  color: var(--muted);
+  margin: 2px 0 9px;
+}
+.seat-key b {
+  gap: 5px;
+  color: var(--male);
+}
+.seat-key b + b {
+  color: var(--female);
+}
+.seat-key b::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border: 2px solid;
+  border-radius: 3px;
+}
+.seat-key b + b::before {
+  border-radius: 50%;
+}
+#gardenNav .seat-key {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(100% + 5px);
+  padding: 5px 12px;
+  background: #151226e8;
+  white-space: nowrap;
+  border-radius: 20px;
+  pointer-events: none;
+}
+[data-phase='seated'] #gardenNav .seat-key {
+  display: none;
+}
+#stay .link {
+  margin: -5px 0;
+  padding: 6px 3px;
+  font-size: 12px;
+}
+#renameDialog {
+  width: min(360px, 92vw);
+  margin: auto;
+  padding: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  color: var(--text);
+  background: var(--panel-solid);
+  box-shadow: 0 18px 64px #08051299;
+}
+#renameDialog::backdrop {
+  background: #080819a8;
+  backdrop-filter: blur(5px);
+}
+#renameTitle {
+  margin: 0;
+  font-size: 21px;
+}
+#renameNote {
+  margin: 10px 0 20px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #c8c2ce;
+  word-break: keep-all;
+}
+#renameForm label, .rename-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+#renameCount {
+  color: var(--muted);
+}
+#renameError {
+  margin: 8px 0;
+  min-height: 20px;
+  font-size: 13px;
+  color: #ffa0ab;
+}
+.rename-actions {
+  margin: 0;
+}
+.rename-actions button {
+  flex: 1;
 }
