@@ -144,13 +144,13 @@ button:disabled {
 }
 /* 도크에서 고른 1:1 상대: 탭 선택 색(성별 색)과 같은 테두리로 강조 */
 .tag.focus .plate {
-  background: rgba(121, 174, 252, 0.22);
+  background: #182e50f7;
   border-color: var(--male);
   color: #e4efff;
   box-shadow: 0 0 0 1px rgba(121, 174, 252, 0.35), 0 0 16px rgba(121, 174, 252, 0.45);
 }
 .tag.focus[data-gender='f'] .plate {
-  background: rgba(255, 148, 180, 0.22);
+  background: #4b2139f7;
   border-color: var(--female);
   color: #ffe6ee;
   box-shadow: 0 0 0 1px rgba(255, 148, 180, 0.35), 0 0 16px rgba(255, 148, 180, 0.45);
@@ -198,12 +198,12 @@ button:disabled {
   bottom: 24px;
   font-size: 11px;
 }
-/* 작은 화면의 전체 보기: 다른 손님은 점으로만 표시 */
-#labels.compact .tag:not(.me) .name,
-#labels.compact .tag:not(.me) .badge {
+/* 전체 보기에서 사람이 많거나 화면이 작으면 나와 선택한 대화 상대만 이름을 남긴다. */
+#labels.compact .tag:not(.me, .focus) .name,
+#labels.compact .tag:not(.me, .focus) .badge {
   display: none;
 }
-#labels.compact .tag:not(.me) .plate {
+#labels.compact .tag:not(.me, .focus) .plate {
   padding: 3px;
   gap: 0;
 }
@@ -410,8 +410,11 @@ body[data-phase='street'] .tag .plate {
 }
 #ride p {
   margin: 10px 0 0;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: #100d20d9;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.75);
+  color: #fff4dc;
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
 }
 #ride .ghost {
@@ -1001,9 +1004,9 @@ input:disabled {
 .menu-brand {
   margin: 0;
   text-align: center;
-  font-size: 10.5px;
-  letter-spacing: 0.34em;
-  color: #8a6a48;
+  font: 700 13px var(--font);
+  letter-spacing: 0.08em;
+  color: #75512e;
 }
 .menu-card h2 {
   margin: 4px 0 2px;
@@ -1572,7 +1575,7 @@ input:disabled {
   }
 }
 
-/* 달의 정원 */
+/* 스타베리 온술바 */
 .brand {
   color: #ffe7b4;
   font-family: Georgia, 'Pretendard Variable', serif;
@@ -1582,7 +1585,12 @@ input:disabled {
 .brand small {
   color: #ffd999;
   text-shadow: none;
-  letter-spacing: 0.17em;
+  margin-top: 4px;
+  letter-spacing: 0.18em;
+  font-size: 0.45em;
+}
+.top-actions button {
+  white-space: nowrap;
 }
 #gardenNav {
   position: absolute;
@@ -1624,11 +1632,24 @@ input:disabled {
 #gardenNav button:not([data-view='bar'], [data-view='overview'])::before {
   content: '';
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: 12px;
+  height: 12px;
   background: var(--dot);
   border-radius: 50%;
-  margin-right: 6px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+#gardenNav [data-view='0']::before {
+  clip-path: polygon(0 0, 100% 0, 100% 55%, 0 55%, 0 68%, 100% 68%, 100% 79%, 0 79%, 0 90%, 100% 90%, 100% 100%, 0 100%);
+}
+#gardenNav button[data-view='1']::before {
+  background: radial-gradient(circle at 68% 32%, transparent 45%, var(--dot) 49%);
+}
+#gardenNav [data-view='2']::before {
+  clip-path: polygon(50% 0, 60% 34%, 84% 16%, 66% 40%, 100% 50%, 66% 60%, 84% 84%, 60% 66%, 50% 100%, 40% 66%, 16% 84%, 34% 60%, 0 50%, 34% 40%, 16% 16%, 40% 34%);
+}
+#gardenNav button[aria-pressed='true']::before {
+  --dot: #47324b;
 }
 #gardenOptions {
   position: absolute;
@@ -1735,7 +1756,7 @@ input:disabled {
     padding: calc(10px + var(--safe-t)) 10px 8px;
   }
   .garden .brand {
-    font-size: 18px;
+    font-size: clamp(15px, 4.6vw, 18px);
   }
   .garden .top-actions {
     gap: 4px;
@@ -1761,6 +1782,25 @@ input:disabled {
   }
   .garden .ghost {
     padding: 8px 6px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) and (max-width: 720px) {
+  [data-phase='seated']:not(.photo) #topbar {
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 6px;
+  }
+  [data-phase='seated'] .brand {
+    font-size: 15px;
+  }
+  [data-phase='seated'] .brand small {
+    display: none;
+  }
+  [data-phase='seated']:not(.photo) #gardenNav button {
+    padding: 0 clamp(4px, calc((100vw - 545px) / 10), 9px);
+  }
+  [data-phase='seated'] .top-actions button {
+    padding: 7px 6px;
   }
 }
 @media (max-height: 540px) and (orientation: landscape) {

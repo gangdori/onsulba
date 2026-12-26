@@ -7,7 +7,7 @@ import { loadCharacters, charactersReady, createPerson, setPose, walkCycle, SCAL
 import { buildCity, GROUND_Y, BUILDING } from './world-city.js';
 import { buildElevator } from './world-elevator.js';
 import { buildRoof } from './world-roof.js';
-import { GEO, SEATS, SEAT_BY_ID, neighborSeats, BAR_COUNT, barCenterX, NAV, QUEUE_VISIBLE, queueSlot, walkRoute } from '/shared/layout.js';
+import { GEO, SEATS, SEAT_BY_ID, neighborSeats, BAR_COUNT, SEATS_PER_BAR, barCenterX, NAV, QUEUE_VISIBLE, queueSlot, walkRoute } from '/shared/layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 /** 그룹에서 떼어 내고 그 안의 도형을 GPU에서 지운다 (재질은 공유하므로 남긴다) */
@@ -1097,7 +1097,8 @@ export class BarScene {
     const { w, h } = this.size;
     const far = this.camera.position.distanceTo(this.controls.target) > 19;
     this.labelLayer.classList.toggle('far', far);
-    this.labelLayer.classList.toggle('compact', far && w < 600);
+    const crowded = this.view === 'overview' && this.seatUser.size > SEATS_PER_BAR;
+    this.labelLayer.classList.toggle('compact', crowded || (far && w < 600));
     const lobbyCam = this.script || this.view === 'foyer';
     const neighbors = Object.values(neighborSeats(this.view.seatId));
     for (const av of this.avatars.values()) {

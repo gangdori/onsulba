@@ -671,7 +671,18 @@ test('소유 확인 코드가 없으면 메타태그 없이, 기본 대표 주�
   const fav = await fetch(`${base}/favicon.ico`);
   assert.equal(fav.status, 200);
   const manifest = await (await fetch(`${base}/manifest.webmanifest`)).json();
-  assert.equal(manifest.name, '스타베리 온술바');
+  const brand = '스타베리 온술바';
+  assert.equal(manifest.name, brand);
+  assert.equal(manifest.short_name, brand);
+  assert.ok(html.includes(`<title>${brand}</title>`));
+  assert.ok(html.includes(`class="brand">${brand}`));
+  assert.ok(html.includes(`class="menu-brand">${brand}`));
+  for (const key of ['og:title', 'og:site_name', 'twitter:title', 'application-name', 'apple-mobile-web-app-title']) {
+    assert.ok(html.includes(`"${key}" content="${brand}"`), key);
+  }
+  assert.doesNotMatch(html, /달의 정원|MOON GARDEN|간판 없는/);
+  const graph = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'];
+  for (const type of ['WebSite', 'WebApplication']) assert.equal(graph.find((item) => item['@type'] === type).name, brand);
   await s.close();
 });
 

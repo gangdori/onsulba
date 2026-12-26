@@ -15,7 +15,7 @@ const app = createApp({ store: { enabled: false, load: async () => null, save() 
 await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${app.server.address().port}`;
 fs.copyFileSync(path.join(root, 'scripts/og.html'), pub('_og.html'));
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 try {
   // 1) OG 이미지
   if (only !== 'icons') {

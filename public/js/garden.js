@@ -151,8 +151,43 @@ function floor(c, w, h) {
     radial(c, x, z, 0.69, '#030311ee');
     radial(c, x, z, 0.34, '#02020aff');
   }
-  for (let i = -3; i < 4; i++) {
-    for (let j = 1; j < 6; j++) line(i * 3.1, 4.55, 0.36 * j, '#e7a46455', 0.013, Math.PI, Math.PI * 2);
+  // 통로를 비워 두고 바닥 상감으로 세 바의 위치를 표시한다. 추가 메시나 광원은 없다.
+  for (const z of [1.96, 2.1]) {
+    c.fillStyle = '#cb8e544d';
+    c.fillRect(-11.5, z, 23, 0.025);
+  }
+  for (const [i, tint] of ['#f97779', '#55cdb6', '#aa93f6'].entries()) {
+    c.save();
+    c.translate(barCenterX(i), 2.03);
+    radial(c, 0, 0, 1.8, tint + '30');
+    circle(c, 0, 0, 0.9, '#17162b');
+    line(0, 0, 0.87, '#d0a369', 0.027);
+    line(0, 0, 0.76, tint + '99', 0.018);
+    for (let j = 0; j < 24; j++) {
+      c.rotate(Math.PI / 12);
+      c.fillStyle = '#efb76699';
+      c.fillRect(-0.016, 0.92, 0.032, j % 3 ? 0.08 : 0.22);
+    }
+    if (i === 0) {
+      circle(c, 0, 0.06, 0.42, tint);
+      c.fillStyle = '#17162b';
+      c.fillRect(-0.46, 0.06, 0.92, 0.45);
+      c.fillStyle = tint;
+      for (let j = 0; j < 3; j++) c.fillRect(-0.5 + j * 0.1, 0.12 + j * 0.13, 1 - j * 0.2, 0.05);
+    } else if (i === 1) {
+      circle(c, -0.04, 0.04, 0.48, tint);
+      circle(c, 0.14, -0.13, 0.41, '#17162b');
+      circle(c, 0.27, -0.21, 0.065, '#ffdc99');
+    } else {
+      c.beginPath();
+      for (let j = 0; j < 16; j++) {
+        const r = j % 2 ? 0.16 : j % 4 ? 0.32 : 0.59;
+        c.lineTo(r * Math.cos(j * Math.PI / 8), r * Math.sin(j * Math.PI / 8));
+      }
+      c.fillStyle = tint;
+      c.fill();
+    }
+    c.restore();
   }
 }
 
@@ -379,7 +414,7 @@ export function buildGarden(group, lowPower, fallback) {
       return true;
     })
     .catch((error) => {
-      console.warn('달의 정원 모델 대신 기본 가구를 표시합니다.', error);
+      console.warn('스타베리 온술바 모델 대신 기본 가구를 표시합니다.', error);
       return false;
     });
   let settings = readSettings();

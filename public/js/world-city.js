@@ -1,4 +1,5 @@
-// 바깥 세상: 밤하늘, 도시 스카이라인, 우리 빌딩 외벽, 그리고 1층 골목의 간판 없는 문
+// 바깥 세상: 밤하늘, 도시 스카이라인, 우리 빌딩 외벽, 그리고 1층 골목의 별빛 간판
+import { barSign } from './signs.js';
 import { THREE, std, glow, canvasTexture, mesh, box, seeded, M, mergeStatic } from './kit.js';
 import { NAV } from '/shared/layout.js';
 
@@ -161,13 +162,30 @@ function buildTower(scene) {
   const t = 0.25;
   scene.add(box(concrete, x0, x1, -0.02, 0.4, z0, z0 + t), box(concrete, x0, x0 + t, -0.02, 0.4, z0, z1));
   scene.add(box(concrete, 11.5, x1, -0.02, 0.4, z1 - t, z1), box(concrete, x1 - t, x1, -0.02, 0.4, z0, 4.4), box(concrete, x1 - t, x1, -0.02, 0.4, 6.8, z1));
-  // 옥상 설비(실외기·물탱크)
-  const unit = std('#3a3d45', { roughness: 0.7, metalness: 0.3 });
-  scene.add(box(unit, 13.5, 15.3, 0, 1.1, -5.5, -3.9, true), box(unit, 16, 17.8, 0, 1.1, -5.5, -3.9, true), box(unit, 13.6, 16.4, 0, 0.7, -1.6, 0.4, true));
-  scene.add(mesh(new THREE.CylinderGeometry(1.1, 1.1, 2.2, 18), std('#4a4038', { roughness: 0.8 }), 19, 1.5, -4.6), mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.4, 18), unit, 19, 0.2, -4.6));
+  // 대기실 뒤편은 높은 카메라에 노출된다. 줄과 엘리베이터 바깥에 옥상 화단을 둔다.
+  const terrace = new THREE.Group();
+  const hedge = std('#295a55', { flatShading: true });
+  const leaf = new THREE.IcosahedronGeometry(1, 0);
+  const opal = glow('#ffe1a1');
+  const rnd = seeded(271);
+  for (const z of [-5.8, -2.3]) {
+    terrace.add(box(concrete, 12.3, 20.6, 0, 0.64, z - 0.7, z + 0.7));
+    terrace.add(box(M.brass, 12.25, 20.65, 0.64, 0.71, z - 0.74, z + 0.74));
+    for (let x = 12.86; x < 20.6; x += 0.69) {
+      const branch = mesh(leaf, hedge, x, 0.83, z, false);
+      branch.scale.set(0.64, 0.42 + rnd() * 0.64, 0.67);
+      branch.rotation.y = rnd() * Math.PI;
+      terrace.add(branch);
+    }
+    for (const x of [12.55, 15.15, 17.75, 20.35]) {
+      terrace.add(box(M.brass, x - 0.032, x + 0.032, 0.7, 1.52, z + 0.52, z + 0.58));
+      terrace.add(mesh(new THREE.SphereGeometry(0.13, 8, 6), opal, x, 1.55, z + 0.55, false));
+    }
+  }
+  scene.add(mergeStatic(terrace));
 }
 
-/** 1층 골목: 간판 없는 문 하나 */
+/** 1층 골목: 별빛 간판 하나 */
 function buildStreet(scene) {
   const g = new THREE.Group();
   g.position.y = GROUND_Y;
@@ -277,28 +295,15 @@ function buildStreet(scene) {
   g.add(doorLamp);
   lights.push(doorLamp);
 
-  // 유일한 단서: 손바닥만 한 네온
-  const neon = canvasTexture(256, 256, (c, w, h) => {
-    c.clearRect(0, 0, w, h);
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.font = '800 150px "Pretendard Variable", sans-serif';
-    for (const b of [40, 18, 6]) {
-      c.shadowColor = '#ff7a59';
-      c.shadowBlur = b;
-      c.fillStyle = '#ff7a59';
-      c.fillText('온', w / 2, h / 2 + 6);
-    }
-    c.shadowBlur = 0;
-    c.fillStyle = '#fff3ea';
-    c.fillText('온', w / 2, h / 2 + 6);
-  });
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), new THREE.MeshBasicMaterial({ map: neon, transparent: true, toneMapped: false, depthWrite: false }));
-  sign.position.set(-1.45, 2.2, zf + 0.06);
-  g.add(sign);
+  // 골목 카메라와 문 앞으로 다가가는 연출에서 모두 보이는 위치
+  g.add(box(frame, -1.65, 1.65, 3.27, 4.41, zf + 0.03, zf + 0.15));
+  g.add(barSign(0, 3.84, zf + 0.16, 3.24));
+  for (const x of [-0.74, 0.74]) {
+    g.add(box(M.brass, x - 0.022, x + 0.022, 0.2, 2.67, zf + 0.07, zf + 0.13));
+  }
   g.add(box(M.brass, 0.92, 1.2, 1.42, 1.6, zf + 0.02, zf + 0.05));
 
-  // 골목 소품: 가로등, 나무 상자, 배수관, 화분
+  // 골목 소품: 가로등, 배수관, 화분
   const post = std('#17181d', { roughness: 0.5, metalness: 0.6 });
   g.add(mesh(new THREE.CylinderGeometry(0.06, 0.08, 4.6, 8), post, 4.6, 2.46, zf + 2.6), box(post, 3.7, 4.6, 4.6, 4.68, zf + 2.56, zf + 2.64), box(glow('#dfe8ff'), 3.6, 3.95, 4.5, 4.58, zf + 2.5, zf + 2.7));
   const lampHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture('rgba(235,242,255,1)', 'rgba(170,195,255,0.4)', 'rgba(140,170,255,0)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
@@ -310,12 +315,23 @@ function buildStreet(scene) {
   g.add(streetLamp);
   lights.push(streetLamp);
 
-  const crate = std('#4a3626', { roughness: 0.9 });
-  g.add(box(crate, 1.9, 2.6, 0.16, 0.76, zf + 0.15, zf + 0.8, true), box(crate, 2.05, 2.55, 0.76, 1.2, zf + 0.2, zf + 0.7, true), box(crate, 2.75, 3.35, 0.16, 0.66, zf + 0.2, zf + 0.8, true));
   g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 6.4, 8), post, -3.1, 3.3, zf + 0.1, false));
-  g.add(mesh(new THREE.CylinderGeometry(0.26, 0.2, 0.5, 12), std('#3a3f4b'), -2.2, 0.41, zf + 0.55));
-  const leaf2 = std('#33684a', { roughness: 0.9, flatShading: true });
-  for (let i = 0; i < 4; i++) g.add(mesh(new THREE.IcosahedronGeometry(0.26 + (i % 2) * 0.07, 0), leaf2, -2.2 + Math.sin(i * 2.1) * 0.16, 0.85 + i * 0.2, zf + 0.55 + Math.cos(i * 1.7) * 0.16));
+  const enamel = std('#1a383e', { roughness: 0.42 });
+  const leaves = ['#327059', '#508969'].map((c) => std(c, { flatShading: true }));
+  const leafGeometry = new THREE.OctahedronGeometry(1);
+  for (const x of [-1.46, 1.46]) {
+    const z = zf + 0.53;
+    g.add(mesh(new THREE.CylinderGeometry(0.35, 0.24, 0.62, 12), enamel, x, 0.47, z));
+    g.add(mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.06, 12), M.brass, x, 0.77, z));
+    for (let i = 0; i < 12; i++) {
+      const a = i * 2.4;
+      const h = 0.36 + (i % 4) * 0.09;
+      const stem = mesh(leafGeometry, leaves[i % 2], x + 0.21 * Math.cos(a), 0.68 + h, z + 0.21 * Math.sin(a));
+      stem.scale.set(0.15, h, 0.055);
+      stem.rotation.set(0, -a, -0.24 / h, 'YXZ');
+      g.add(stem);
+    }
+  }
 
   mergeStatic(g);
   scene.add(g);

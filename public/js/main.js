@@ -77,8 +77,9 @@ if (new URLSearchParams(location.search).has('debug')) window.__onsulba = { stat
 
 // ---------- 알림 ----------
 let toastTimer;
-function toast(text, ms = 3200) {
+function toast(text, ms = 3200, kind = '') {
   const t = $('toast');
+  t.dataset.kind = kind;
   t.textContent = text;
   t.hidden = false;
   clearTimeout(toastTimer);
@@ -197,7 +198,7 @@ async function goUp() {
   scene.setView('foyer');
   $('floor').textContent = '1';
   $('ride').classList.add('show');
-  $('rideText').textContent = '17층 루프탑으로 올라가는 중';
+  $('rideText').textContent = '스타베리 온술바로 올라가는 중';
   // 처음 한 번은 엘리베이터를 온전히, 다시 온 손님은 빠르게
   let seenRide = false;
   try {
@@ -210,7 +211,7 @@ async function goUp() {
   const ride = scene.rideElevator((floor) => {
     $('rideMoon').style.setProperty('--phase', ((floor-1)/16)*100+'%');
     $('floor').textContent = floor >= 17 ? 'R' : floor;
-    if (floor >= 17) $('rideText').textContent = '루프탑입니다. 문이 열립니다';
+    if (floor >= 17) $('rideText').textContent = '스타베리 온술바에 도착했어요';
   });
   await fade(false, 700);
   await ride;
@@ -658,11 +659,11 @@ function onSeated(seatId, { fromQueue, moved, silent } = {}) {
   sfx.seated();
   if (fromQueue) {
     navigator.vibrate?.([120, 60, 120]);
-    toast('자리가 났어요! 호스트가 문을 열어 줍니다 🍶', 4500);
+    toast('자리가 났어요! 호스트가 문을 열어 줍니다 🍶', 4500, 'arrival');
   } else if (moved) {
     toast(`${ZONES[seat.bar]} 바로 걸어가는 중이에요`);
   } else {
-    toast(`호스트가 문을 열어 줍니다. ${ZONES[seat.bar]} 바로 안내할게요`, 4000);
+    toast(`호스트가 문을 열어 줍니다. ${ZONES[seat.bar]} 바로 안내할게요`, 4000, 'arrival');
   }
 }
 
@@ -825,6 +826,7 @@ function renderMenu() {
 
 function openMenu(mode) {
   if (document.body.classList.contains('photo')) setPhoto(false);
+  if ($('toast').dataset.kind === 'arrival') $('toast').hidden = true;
   menuMode = mode;
   renderMenu();
   $('menu').hidden = false;

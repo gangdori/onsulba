@@ -1,5 +1,6 @@
-// 루프탑: 달의 정원과 모델 로딩 중 쓰는 기본 카운터 + 엘리베이터에서 내려 줄 서는 비밀 로비
+// 루프탑: 스타베리 온술바와 모델 로딩 중 쓰는 기본 카운터 + 엘리베이터에서 내려 줄 서는 비밀 로비
 import { THREE, std, glow, canvasTexture, mesh, box, G, M, TOP_Y, mergeStatic } from './kit.js';
+import { barSign } from './signs.js';
 import { buildGarden } from './garden.js';
 import { makeGlowTexture } from './world-city.js';
 import { GEO, SEATS, BAR_COUNT, barCenterX, NAV } from '/shared/layout.js';
@@ -21,8 +22,8 @@ function buildShell(g) {
   add(g, box(frame, W - 0.02, W + 0.05, 1.05, 1.1, zB, NAV.foyer.z0 - 0.16));
 
   // 오른쪽: 로비와 사이의 벽 (문 자리만 뚫려 있다)
-  const plaster = std('#1c2a26', { roughness: 0.9 });
-  const wains = std('#2b1b14', { roughness: 0.8 });
+  const plaster = std('#1a263c', { roughness: 0.9 });
+  const wains = std('#352037', { roughness: 0.8 });
   const d0 = NAV.doorZ - 0.75;
   const d1 = NAV.doorZ + 0.75;
   for (const [z0, z1] of [
@@ -122,10 +123,10 @@ function buildSeats(g, fallback) {
 function buildFoyer(g) {
   const { x0, x1, z0, z1 } = NAV.foyer;
   const xe = x1 + 2.2; // 엘리베이터 뒤쪽 끝
-  const carpet = std('#16261f', { roughness: 0.95 });
-  const runner = std('#5a1a22', { roughness: 0.95 });
-  const plaster = std('#1c2a26', { roughness: 0.9 });
-  const wains = std('#2b1b14', { roughness: 0.8 });
+  const carpet = std('#272139', { roughness: 0.95 });
+  const runner = std('#782446', { roughness: 0.95 });
+  const plaster = std('#1a263c', { roughness: 0.9 });
+  const wains = std('#352037', { roughness: 0.8 });
   add(g, box(carpet, x0, x1, -0.02, 0.012, z0, z1), box(runner, x0, x1, 0.012, 0.02, NAV.doorZ - 0.65, NAV.doorZ + 0.65));
   // 뒤쪽 벽 (앞쪽은 들여다보이도록 비워 둔다)
   add(g, box(plaster, x0, xe, 0, 3.3, z0 - 0.16, z0, true), box(wains, x0, xe, 0, 1.1, z0, z0 + 0.03));
@@ -141,83 +142,63 @@ function buildFoyer(g) {
   );
   add(g, box(plaster, x1, xe, 0, 3.3, z1 - 0.1, z1, true), box(std('#15161b'), x1, xe + 0.05, 3.3, 3.42, z0 - 0.16, z1));
 
-  // 벽등, 액자, 네온 "쉿"
+  // 카펫과 벽의 황동 띠는 통로 바깥쪽에 둔다.
+  for (const side of [-1, 1]) {
+    for (const gap of [0.51, 0.59]) {
+      const z = NAV.doorZ + side * gap;
+      g.add(box(M.brass, x0, x1, 0.02, 0.024, z, z + 0.021));
+    }
+  }
+  for (const y of [0.11, 1.09, 3.19]) {
+    g.add(box(M.brass, x0, x1, y, y + 0.045, z0 + 0.035, z0 + 0.09));
+  }
+  for (let x = x0 + 0.1; x < x1; x += 0.195) {
+    g.add(box(wains, x, x + 0.13, 0.16, 1.09, z0 + 0.03, z0 + 0.07));
+  }
+  const center = (x0 + x1) / 2;
+  g.add(barSign(center, 2.16, z0 + 0.15, 4.35));
+  g.add(box(wains, center - 2.23, center + 2.23, 1.37, 2.95, z0, z0 + 0.14));
+  // 전구는 발광 재질을 공유하고 실제 광원은 로비 전체에 하나만 쓴다.
   const sconceLight = new THREE.PointLight(0xffa860, 9, 9, 1.7);
   sconceLight.position.set(15.2, 2.5, z0 + 1.2);
   g.add(sconceLight);
   const halo = new THREE.SpriteMaterial({ map: makeGlowTexture(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-  for (const x of [13.4, 15.9, 18.3]) {
+  const pearl = glow('#ffdfac');
+  for (const side of [-1, 1]) {
+    const x = center + side * 2.96;
     const s = new THREE.Sprite(halo);
-    s.position.set(x, 2.25, z0 + 0.2);
-    s.scale.setScalar(1.1);
+    s.position.set(x, 2.17, z0 + 0.33);
+    s.scale.setScalar(1.85);
     add(
       g,
-      box(M.brass, x - 0.05, x + 0.05, 2.0, 2.2, z0, z0 + 0.1),
-      mesh(new THREE.SphereGeometry(0.07, 10, 8), glow('#ffd9a8'), x, 2.26, z0 + 0.14, false),
+      box(M.brass, x - 0.027, x + 0.027, 1.34, 3.01, z0, z0 + 0.12),
+      mesh(new THREE.TorusGeometry(0.39, 0.023, 6, 32), M.brass, x, 2.17, z0 + 0.14, false),
+      mesh(new THREE.SphereGeometry(0.145, 12, 8), pearl, x, 2.17, z0 + 0.17, false),
       s,
     );
-  }
-  for (const [x, w] of [
-    [14.65, 0.9],
-    [17.1, 0.7],
-  ])
-    add(
-      g,
-      box(M.brass, x - w / 2, x + w / 2, 1.45, 2.35, z0, z0 + 0.03),
-      box(std('#0f1512'), x - w / 2 + 0.06, x + w / 2 - 0.06, 1.51, 2.29, z0 + 0.03, z0 + 0.04),
-    );
-  // 입구에서도 세 바의 색과 아치를 알아볼 수 있게 한다.
-  const art = canvasTexture(256, 256, (c) => {
-    c.fillStyle = '#11142f';
-    c.fillRect(0, 0, 256, 256);
-    for (const [i, color] of ['#f97779', '#55cdb6', '#aa93f6'].entries()) {
-      const x = 50 + i * 78;
-      c.beginPath();
-      c.arc(x, 100, 32, Math.PI, 2 * Math.PI);
-      c.lineTo(x + 32, 222);
-      c.lineTo(x - 32, 222);
-      c.closePath();
-      c.fillStyle = color;
-      c.fill();
-      c.strokeStyle = '#ffdda0';
-      c.lineWidth = 4;
-      c.stroke();
-    }
-    c.beginPath();
-    c.arc(128, 46, 21, 0, 2 * Math.PI);
-    c.fillStyle = '#fff5c5';
-    c.fill();
-  });
-  const painting = new THREE.MeshBasicMaterial({ map: art, toneMapped: false });
-  for (const [x, width] of [
-    [14.65, 0.78],
-    [17.1, 0.58],
-  ]) {
-    add(g, mesh(new THREE.PlaneGeometry(width, 0.78), painting, x, 1.9, z0 + 0.045, false));
   }
   const neon = canvasTexture(256, 256, (c, w, h) => {
     c.clearRect(0, 0, w, h);
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.font = '800 170px "Pretendard Variable", sans-serif';
+    c.font = '800 112px "Pretendard Variable", sans-serif';
     for (const b of [44, 20, 8]) {
       c.shadowColor = '#ff5d8f';
       c.shadowBlur = b;
       c.fillStyle = '#ff5d8f';
-      c.fillText('쉿', w / 2, h / 2 + 8);
+      c.fillText('17F', w / 2, h / 2 + 8);
     }
     c.shadowBlur = 0;
     c.fillStyle = '#fff1f5';
-    c.fillText('쉿', w / 2, h / 2 + 8);
+    c.fillText('17F', w / 2, h / 2 + 8);
   });
-  const shh = new THREE.Mesh(
+  const floorSign = new THREE.Mesh(
     new THREE.PlaneGeometry(0.9, 0.9),
     new THREE.MeshBasicMaterial({ map: neon, transparent: true, toneMapped: false, depthWrite: false }),
   );
-  shh.position.set(x0 + 0.18, 2.95, NAV.doorZ);
-  shh.rotation.y = Math.PI / 2;
-  g.add(shh);
-  document.fonts?.load('800 170px "Pretendard Variable"', '쉿').then(() => (neon.needsUpdate = true));
+  floorSign.position.set(x0 + 0.18, 2.95, NAV.doorZ);
+  floorSign.rotation.y = Math.PI / 2;
+  g.add(floorSign);
 
   // 대기 줄을 가르는 로프
   const rope = std('#7a1f2a', { roughness: 0.8 });
@@ -239,7 +220,7 @@ function buildFoyer(g) {
   }
 
   // 바로 들어가는 문 (양쪽으로 열리는 두 짝, 둥근 창)
-  const doorMat = std('#10261d', { roughness: 0.55 });
+  const doorMat = std('#163639', { roughness: 0.55 });
   const leaves = [-1, 1].map((side) => {
     const hinge = new THREE.Group();
     hinge.position.set(W + 0.08, 0, NAV.doorZ + side * 0.75);
