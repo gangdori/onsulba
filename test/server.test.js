@@ -460,7 +460,8 @@ test('줄 서는 동안에는 주문 마감이 멈추고, 앉으면 남은 시�
 
 test('줄 서는 사이 산 시간이 끝났는데 코인도 없으면 앉히지 않고 돌려보낸다', async () => {
   let clock = Date.UTC(2026, 10, 18, 3);
-  const app = await boot({ now: () => clock, maxGap: 1, dailyCoins: 3, tickMs: 20 });
+  // 20분을 건너뛸 때 자리를 지키는 다른 손님까지 첫 주문 마감으로 퇴장하지 않게 한다.
+  const app = await boot({ now: () => clock, maxGap: 1, dailyCoins: 3, tickMs: 20, orderGraceMs: 30 * MIN });
   try {
     const a = connect(app.url, undefined, { device: device() });
     await a.ready;

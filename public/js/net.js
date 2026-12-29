@@ -3,17 +3,21 @@ export class Net extends EventTarget {
   constructor() {
     super();
     const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : [8, 4, 4, 4, 12].map((n) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('')).join('-'));
-    this.session = sessionStorage.getItem('onsulba.session');
-    if (!this.session) {
-      this.session = uuid();
-      sessionStorage.setItem('onsulba.session', this.session);
-    }
-    // 지갑(코인)은 기기 단위: 기기 ID 와, 서버가 서명해 준 지갑 사본을 보관한다
-    this.device = localStorage.getItem('onsulba.device');
-    if (!this.device) {
-      this.device = uuid();
-      localStorage.setItem('onsulba.device', this.device);
-    }
+    // 저장소가 차단된 경우에도 이 탭의 재연결에는 같은 ID를 사용한다.
+    const getId = (storage, key) => {
+      const fresh = uuid();
+      try {
+        const store = window[storage];
+        const saved = store.getItem(key);
+        if (saved) return saved;
+        store.setItem(key, fresh);
+      } catch {
+        // 새로고침 시 복원은 할 수 없다.
+      }
+      return fresh;
+    };
+    this.session = getId('sessionStorage', 'onsulba.session');
+    this.device = getId('localStorage', 'onsulba.device');
     this.on('wallet', (m) => {
       try {
         localStorage.setItem('onsulba.wallet', JSON.stringify(m.token));

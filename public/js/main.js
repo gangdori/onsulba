@@ -2,7 +2,7 @@
 import { SEATS, SEAT_BY_ID, neighborSeats, DRINKS, MENU_SECTIONS, WALLET, AVATAR_COLORS, CHARACTER_NAMES } from '/shared/layout.js';
 import { cleanNickname, nicknameError, NICK_LIMIT } from '/shared/nickname.js';
 import { ZONES, OPTIONS, saveSettings } from './garden-settings.js';
-import { BarScene } from './scene.js';
+import { SeatMapScene } from './seat-map-scene.js';
 import { Net } from './net.js';
 import { Voice } from './voice.js';
 import { MENU_ART } from './menu-art.js';
@@ -23,7 +23,11 @@ const MIN_PRICE = Math.min(...DRINKS.map((d) => d.price));
 const NICK_A = ['조용한', '수줍은', '느긋한', '말랑한', '담백한', '포근한', '엉뚱한', '나른한', '솔직한', '반짝이는'];
 const NICK_B = ['하이볼', '소주잔', '맥주거품', '안주왕', '올빼미', '퇴근러', '단골', '달빛', '얼음', '레몬'];
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const randomNick = () => `${pick(NICK_A)} ${pick(NICK_B)}`;
+function randomNick(previous) {
+  const first = pick(NICK_A);
+  const choices = NICK_B.filter((word) => `${first} ${word}` !== previous);
+  return `${first} ${pick(choices)}`;
+}
 
 const state = {
   phase: 'street', // street(골목) → elevator → arriving(로비 도착) → waiting(문 앞 대기) | seated
@@ -50,12 +54,13 @@ const state = {
 function loadProfile() {
   let saved = {};
   try {
-    saved = JSON.parse(localStorage.getItem('onsulba.profile') || '{}');
+    saved = JSON.parse(localStorage.getItem('onsulba.profile') || '{}') || {};
   } catch {
     /* 저장된 값이 깨졌으면 새로 만든다 */
   }
+  const name = cleanNickname(saved.name);
   return {
-    name: typeof saved.name === 'string' && saved.name ? saved.name : randomNick(),
+    name: nicknameError(name) ? randomNick() : name,
     gender: saved.gender === 'm' || saved.gender === 'f' ? saved.gender : null,
     color: Number.isInteger(saved.color) && AVATAR_COLORS[saved.color] ? saved.color : Math.floor(Math.random() * AVATAR_COLORS.length),
   };
@@ -68,15 +73,36 @@ const saveProfile = () => {
   }
 };
 
-const scene = new BarScene($('stage'), $('labels'));
-document.body.classList.add('ready');
+// 닉네임과 성별 선택은 3D 다운로드를 기다리지 않는다.
+let scene;
+let entryRequested = false;
+let toastTimer;
 const crowd = window.onsulbaCrowd;
+buildEntry();
+
+async function loadScene() {
+  let timer;
+  try {
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('3D 로딩 지연')), 10000);
+    });
+    const { BarScene } = await Promise.race([import('./scene.js'), timeout]);
+    return new BarScene($('stage'), $('labels'));
+  } catch (error) {
+    console.warn('간편 좌석 화면으로 입장합니다.', error);
+    return new SeatMapScene($('stage'));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+scene = await loadScene();
+document.body.classList.add('ready');
 const net = new Net();
 const voice = new Voice(net, $('remoteAudio'));
 if (new URLSearchParams(location.search).has('debug')) window.__onsulba = { state, scene, net, voice };
 
 // ---------- 알림 ----------
-let toastTimer;
+
 function toast(text, ms = 3200, kind = '') {
   const t = $('toast');
   t.dataset.kind = kind;
@@ -92,7 +118,7 @@ function hint(text) {
 
 // ---------- 화면 전환 ----------
 function setPhase(phase) {
-  if (phase !== state.phase) renameDialog.close();
+  if (phase !== state.phase) renameDialog.close?.();
   state.phase = phase;
   document.body.dataset.phase = phase;
   $('entry').hidden = phase !== 'street';
@@ -163,9 +189,9 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('pointerdown', (e) => {
   if (!e.target.closest('#gardenOptions,#gardenBtn')) toggleOptions(false);
 });
-const garden = scene.roof.garden;
+const garden = scene.roof?.garden;
 const selects = $('gardenOptions').querySelectorAll('select');
-for (const select of selects) {
+for (const select of garden ? selects : []) {
   for (const [value, label] of Object.entries(OPTIONS[select.name])) select.add(new Option(label, value));
   select.value = garden.settings[select.name];
   select.onchange = () => {
@@ -238,10 +264,8 @@ async function goStreet() {
 // ---------- 입장 카드 ----------
 function buildEntry() {
   $('nick').value = state.profile.name;
-  $('nick').oninput = syncEntry;
   $('reroll').onclick = () => {
-    $('nick').value = randomNick();
-    syncEntry();
+    $('nick').value = randomNick($('nick').value);
   };
   $('custom').open = window.innerWidth >= 860 && window.innerHeight >= 880; // 화면이 넉넉할 때만 꾸미기 옵션을 펼쳐 둔다
 
@@ -265,22 +289,29 @@ function buildEntry() {
   }
   $('entryForm').onsubmit = (e) => {
     e.preventDefault();
-    if (!state.profile.gender) return;
+    if (state.phase !== 'street' || !state.profile.gender) return;
     unlockAudio();
     const name = cleanNickname($('nick').value) || randomNick();
     const error = nicknameError(name);
     if (error) {
-      $('custom').open = true;
       $('nick').focus();
       return toast(error);
+    }
+    $('nick').value = name;
+    if (!scene) {
+      entryRequested = true;
+      syncEntry();
+      return;
     }
     state.profile.name = name;
     goUp();
   };
   $('skipRide').onclick = () => scene.skipRide();
+  $('peekMenu').disabled = true;
   $('peekMenu').onclick = () => openMenu('view');
   // 입장하지 않고 루프탑을 내려다본다 (얼마나 붐비는지 직접 확인)
   $('peekBar').onclick = async () => {
+    if (!scene) return toast('잠시만요, 루프탑을 준비하고 있어요.');
     await fade(true, 300);
     if (state.phase !== 'street') return fade(false, 300);
     $('entry').hidden = true;
@@ -304,7 +335,7 @@ function buildEntry() {
 function syncEntry() {
   crowd?.setGender(state.profile.gender);
   const g = state.profile.gender || 'm';
-  scene.setSelfPreview({ gender: g, variant: state.profile.color }); // 골목에 서 있는 내 모습도 바뀐다
+  scene?.setSelfPreview({ gender: g, variant: state.profile.color }); // 골목에 서 있는 내 모습도 바뀐다
   [...$('swatches').children].forEach((b, i) => {
     b.setAttribute('aria-checked', String(i === state.profile.color));
     b.style.backgroundImage = `url(/img/chars/${g}-${i}.png)`;
@@ -313,7 +344,7 @@ function syncEntry() {
   });
   for (const b of $('genderSeg').children) b.setAttribute('aria-checked', String(b.dataset.gender === state.profile.gender));
   $('sumDot').style.backgroundImage = `url(/img/chars/${g}-${state.profile.color}.png)`;
-  $('sumText').textContent = `${$('nick').value.trim() || '닉네임'} · ${CHARACTER_NAMES[g][state.profile.color]}`;
+  $('sumText').textContent = CHARACTER_NAMES[g][state.profile.color];
   // 산 시간이 남아 있으면 그대로 입장, 없으면 올라가서 3분 안에 첫 잔을 주문해야 한다
   const w = state.wallet;
   const { left, paid } = stayInfo();
@@ -335,6 +366,11 @@ function syncEntry() {
         ? `⏰ 주문 마감까지 ${deadlineLeft}초 — 주문 전에 나오셨어요. 올라가면 바로 주문해야 해요 · 🪙 ${w.balance}${WALLET.unit}`
         : `🪙 ${w.balance}${WALLET.unit} 보유 (하루 한 번 ${WALLET.daily}${WALLET.unit} 충전) · 자리에 앉으면 3분 안에 첫 잔을 주문해요`;
   const btn = $('enterBtn');
+  if (entryRequested) {
+    btn.disabled = true;
+    btn.textContent = '17층 입장 준비 중…';
+    return;
+  }
   btn.disabled = !state.profile.gender || !enough || blockedMin > 0 || tooLate;
   btn.textContent = !state.profile.gender
     ? '성별을 선택해 주세요'
@@ -396,7 +432,7 @@ net.on('wallet', (m) => {
     state.pendingOrder = null;
     toast(`${d.label} 주문 받았습니다. +${d.minutes}분, 금방 가져다 드릴게요 🍸`, 4000);
   }
-  if (m.granted && m.balance > 0) toast(`오늘의 ${WALLET.unit} ${WALLET.daily}개가 채워졌어요 🪙 (보유 ${m.balance})`, 4500);
+  if (m.granted && m.balance > 0 && (scene.roof || state.phase !== 'street')) toast(`오늘의 ${WALLET.unit} ${WALLET.daily}개가 채워졌어요 🪙 (보유 ${m.balance})`, 4500);
   tickStay();
   syncEntry();
   if (!$('menu').hidden) renderMenu();
@@ -437,13 +473,13 @@ function openRename() {
   renameInput.select();
 }
 $('waitRename').onclick = $('renameBtn').onclick = openRename;
-$('renameCancel').onclick = () => renameDialog.close();
+$('renameCancel').onclick = () => renameDialog.close?.();
 renameDialog.oncancel = (event) => {
   if (renaming) event.preventDefault();
 };
 renameInput.oninput = () => renderRename();
 $('renameRandom').onclick = () => {
-  renameInput.value = randomNick();
+  renameInput.value = randomNick(renameInput.value);
   renderRename();
   renameInput.focus();
 };
@@ -464,7 +500,7 @@ net.on('renameResult', ({ name, error }) => {
     return;
   }
   applyProfile({ ...state.profile, name });
-  renameDialog.close();
+  renameDialog.close?.();
   toast(`닉네임을 ‘${name}’으로 변경했어요.`);
 });
 
@@ -474,7 +510,7 @@ net.on('status', ({ connected, replaced }) => {
   clearTimeout(offlineTimer);
   if (!connected) {
     renaming = false;
-    renameDialog.close();
+    renameDialog.close?.();
   }
   if (connected) $('offline').hidden = true;
   else if (replaced) {
@@ -1056,7 +1092,7 @@ voice.addEventListener('change', (e) => {
   const wasActive = $('callPill').dataset.state === 'active';
   clearInterval(ringTimer);
   clearInterval(callClock);
-  if (vs === 'ringing') renameDialog.close();
+  if (vs === 'ringing') renameDialog.close?.();
   updateCallName(vs, peerId);
   $('incoming').hidden = vs !== 'ringing';
   // 통화 버튼 자리(입력창 왼쪽)에 내 통화 상태를 보여 준다
@@ -1132,5 +1168,9 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && state.needOrder && state.phase === 'seated') scene.onSelfSeated?.();
 });
 
-buildEntry();
+$('peekMenu').disabled = false;
 setPhase('street');
+const startOnLoad = entryRequested;
+entryRequested = false;
+syncEntry();
+if (startOnLoad) $('enterBtn').click();
